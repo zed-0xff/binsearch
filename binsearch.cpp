@@ -1,5 +1,6 @@
 #include "finder.hpp"
 #include "little2_hash_finder.hpp"
+#include "md5_hash_finder.hpp"
 
 #include <fcntl.h>
 #include <getopt.h>
@@ -14,6 +15,7 @@ enum Mode {
     FIND_PATTERN,
     FIND_ZEROES,
     FIND_L2_HASH,
+    FIND_MD5_HASH,
 };
 
 enum PatternType {
@@ -70,6 +72,7 @@ void print_usage(int retcode) {
     printf("\n");
     printf("  -z  --find-zeroes              find continuous zero regions instead of searching for a pattern\n");
     printf("      --find-l2hash              find the block with specified little2 hash\n");
+    printf("      --find-md5                 find the block with specified md5 hash\n");
     exit(retcode);
 }
 
@@ -89,6 +92,7 @@ int main(int argc, char* argv[]) {
 
         {"find-zeroes",       no_argument, 0, 'z'},
         {"find-l2hash",       no_argument, 0, 0},
+        {"find-md5",          no_argument, 0, 0},
         {0, 0, 0, 0}
     };
     int opt;
@@ -132,6 +136,8 @@ int main(int argc, char* argv[]) {
                     offsets_mode = "ab";
                 if (strcmp(long_options[option_index].name, "find-l2hash") == 0)
                     mode = FIND_L2_HASH;
+                if (strcmp(long_options[option_index].name, "find-md5") == 0)
+                    mode = FIND_MD5_HASH;
                 break;
             default:
                 print_usage(EXIT_FAILURE);
@@ -213,6 +219,9 @@ int main(int argc, char* argv[]) {
             break;
         case FIND_L2_HASH:
             finder = new Little2HashFinder(patterns);
+            break;
+        case FIND_MD5_HASH:
+            finder = new MD5HashFinder(patterns);
             break;
         default:
             throw std::invalid_argument("invalid mode");

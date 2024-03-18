@@ -1,14 +1,14 @@
 CXX=g++
 CXXFLAGS=-std=c++11 -O2
 LD=$(CXX)
-LDFLAGS=
+LDFLAGS=-lssl -lcrypto
 OBJS=binsearch.o units.o lookup3.o
 TARGET=binsearch
 
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	$(LD) $(LDFLAGS) -o $@ $^
+	$(LD) -o $@ $^ $(LDFLAGS)
 
 %.o: %.cpp finder.hpp units.hpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
