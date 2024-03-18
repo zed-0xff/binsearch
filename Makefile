@@ -1,0 +1,22 @@
+CXX=g++
+CXXFLAGS=-std=c++11 -O2
+LD=$(CXX)
+LDFLAGS=
+OBJS=binsearch.o units.o lookup3.o
+TARGET=binsearch
+
+all: $(TARGET)
+
+$(TARGET): $(OBJS)
+	$(LD) $(LDFLAGS) -o $@ $^
+
+%.o: %.cpp finder.hpp units.hpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+# Clean target for removing generated files
+clean:
+	rm -f $(OBJS) $(TARGET)
+
+# Phony targets
+.PHONY: all clean
+

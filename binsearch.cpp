@@ -1,0 +1,244 @@
+#include "finder.hpp"
+#include "little2_hash_finder.hpp"
+
+#include <fcntl.h>
+#include <getopt.h>
+#include <limits.h>
+#include <linux/fs.h>
+#include <sys/ioctl.h>
+#include <sys/signal.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum Mode {
+    FIND_PATTERN,
+    FIND_ZEROES,
+    FIND_L2_HASH,
+};
+
+enum PatternType {
+    PT_HEX_BYTES,
+    PT_HEX_INT,
+    PT_ASCII_STRING,
+};
+
+
+uint64_t getFileOrDeviceSize(int fd) {
+    struct stat st;
+    uint64_t size = 0; // Using 0 as error indicator
+    
+    // Use fstat() to get file status with the open file descriptor
+    if (fstat(fd, &st) == 0) {
+        if (S_ISREG(st.st_mode)) {
+            // It's a regular file
+            size = (uint64_t)st.st_size;
+        } else if (S_ISBLK(st.st_mode)) {
+            // It's a block device, use ioctl to get its size
+            if (ioctl(fd, BLKGETSIZE64, &size) == -1) {
+                perror("Error getting device size");
+                return 0; // Return 0 to indicate error
+            }
+        }
+    } else {
+        perror("Error getting file status");
+        return 0; // Return 0 to indicate error
+    }
+
+    return size;
+}
+
+void signalHandler(int signum) {
+    printf("\r[*] Interrupt signal (%d) received. Exiting gracefully...\n", signum);
+    Finder::stop();
+}
+
+void print_usage(int retcode) {
+    printf("Usage: binsearch [options] <image_or_device_fname> <pattern1> .. [patterN]\n");
+    printf("  -t, --pattern-type TYPE        [bin|int|text] (default: bin)\n");
+    printf("                                 int: reverses byte order\n");
+    printf("                                 text: search for arbitrary ASCII text\n");
+    printf("  -h, --help                     show this help message and exit\n");
+    printf("      --start OFFSET             start search from specified offset (default: 0)\n");
+    printf("      --step STEP                process data in steps of SIZE (default: 1)\n");
+    printf("\n");
+    printf("  -w  --write-bin-offsets FNAME  write offsets of found data as uint64 to specified file\n");
+    printf("      --append                   append to file (default: overwrite)\n");
+    printf("\n");
+    printf("  -q, --quiet                    decrease verbosity\n");
+    printf("  -v, --verbose                  increase verbosity\n");
+    printf("\n");
+    printf("  -z  --find-zeroes              find continuous zero regions instead of searching for a pattern\n");
+    printf("      --find-l2hash              find the block with specified little2 hash\n");
+    exit(retcode);
+}
+
+int main(int argc, char* argv[]) {
+    static struct option long_options[] = {
+        {"help",              no_argument, 0, 'h'},
+        {"verbose",           no_argument, 0, 'v'},
+        {"quiet",             no_argument, 0, 'q'},
+
+        {"write-bin-offsets", required_argument, 0, 'w'},
+        {"append",            no_argument, 0, 0},
+
+        {"pattern-type",      required_argument, 0, 't'},
+        {"start",             required_argument, 0, 0},
+        {"step",              required_argument, 0, 0},
+
+        {"find-zeroes",       no_argument, 0, 'z'},
+        {"find-l2hash",       no_argument, 0, 0},
+        {0, 0, 0, 0}
+    };
+    int opt;
+    size_t start = 0, step = 1;
+    Mode mode = FIND_PATTERN;
+    PatternType pattern_type = PT_HEX_BYTES;
+    int verbosity = 0;
+    const char* offsets_fname = nullptr;
+    std::string offsets_mode = "wb";
+    int option_index = 0;
+
+    while ((opt = getopt_long(argc, argv, "hqt:vw:z", long_options, &option_index)) != -1) {
+        switch (opt) {
+            case 'h': print_usage(EXIT_SUCCESS); break;
+            case 'v': verbosity++; break;
+            case 'w': offsets_fname = optarg; break;
+            case 'q': verbosity--; break;
+            case 't': 
+                if( 0 == strcmp(optarg, "int") ){
+                    pattern_type = PT_HEX_INT;
+                } else if( 0 == strcmp(optarg, "text") ){
+                    pattern_type = PT_ASCII_STRING;
+                } else if( 0 != strcmp(optarg, "bin") ){
+                    print_usage(EXIT_FAILURE);
+                }
+                break;
+            case 'z':
+                mode = FIND_ZEROES;
+                if( step == 1 ){
+                    step = ZeroFinder::CHUNK_SIZE;
+                }
+                break;
+            case 0:
+                if (strcmp(long_options[option_index].name, "start") == 0)
+                    start = human2bytes(optarg);
+                if (strcmp(long_options[option_index].name, "step") == 0)
+                    step = human2bytes(optarg);
+                if (strcmp(long_options[option_index].name, "append") == 0)
+                    offsets_mode = "ab";
+                if (strcmp(long_options[option_index].name, "find-l2hash") == 0)
+                    mode = FIND_L2_HASH;
+                break;
+            default:
+                print_usage(EXIT_FAILURE);
+        }
+    }
+
+    // always need at least one positional argument
+    if( argc - optind < 1 ){
+        print_usage(EXIT_FAILURE);
+    }
+
+    std::vector<std::string> patterns;
+    if( mode != FIND_ZEROES ){
+        if( argc - optind < 2 ){
+            print_usage(EXIT_FAILURE);
+        }
+
+        for(int i=optind+1; i<argc; i++){
+            patterns.push_back(argv[i]);
+        }
+
+        switch( pattern_type ){
+            case PT_HEX_BYTES:
+                for(int i=0; i<patterns.size(); i++){
+                    patterns[i] = Finder::hex2bin(patterns[i]);
+                }
+                break;
+            case PT_HEX_INT:
+                for(int i=0; i<patterns.size(); i++){
+                    std::string bin_pattern = Finder::hex2bin(patterns[i]);
+                    std::reverse(bin_pattern.begin(), bin_pattern.end());
+                    patterns[i] = bin_pattern;
+                }
+                break;
+            case PT_ASCII_STRING:
+                break;
+            default:
+                fprintf(stderr, "Error: invalid pattern type\n");
+                return 1;
+                break;
+        }
+    }
+
+    const char *fname = argv[optind];
+    int fd = open(fname, O_RDONLY);
+    if (fd == -1) {
+        fprintf(stderr, "Error opening %s: %s\n", fname, strerror(errno));
+        return 1;
+    }
+
+    uint64_t end = getFileOrDeviceSize(fd);
+    uint64_t size = end - start;
+
+    printf("[*] processing %s: size=%s, step=%s\n", fname, bytes2human(size).c_str(), bytes2human(step).c_str());
+
+    // MAP_NORESERVE
+    // Do not reserve swap space for this mapping.  When swap space is reserved, one has the guarantee that it is possible to modify the mapping.
+    // When swap space is not reserved one might get SIGSEGV upon a write if no physical memory is available.
+    void* map = mmap(NULL, size, PROT_READ, MAP_NORESERVE | MAP_SHARED, fd, start);
+    if (map == MAP_FAILED) {
+        fprintf(stderr, "Error memory-mapping the device: %s\n", strerror(errno));
+        close(fd);
+        return 1;
+    }
+
+    // "After the mmap() call has returned, the file descriptor, fd, can be closed immediately without invalidating the mapping."
+    close(fd);
+
+    madvise(map, size, MADV_DONTNEED);   // disable caching
+    madvise(map, size, MADV_SEQUENTIAL);
+
+    Finder* finder = nullptr;
+    switch( mode ){
+        case FIND_PATTERN:
+            finder = Finder::create_bin(patterns);
+            break;
+        case FIND_ZEROES:
+            finder = new ZeroFinder(step);
+            break;
+        case FIND_L2_HASH:
+            finder = new Little2HashFinder(patterns);
+            break;
+        default:
+            throw std::invalid_argument("invalid mode");
+    }
+
+    FILE* offsets_file = nullptr;
+    if( offsets_fname ){
+        offsets_file = fopen(offsets_fname, offsets_mode.c_str());
+        if( !offsets_file ){
+            fprintf(stderr, "Error opening %s: %s\n", offsets_fname, strerror(errno));
+            return 1;
+        }
+        finder->set_offsets_file(offsets_file);
+    }
+
+    finder->set_start(start);
+    finder->set_step(step);
+    finder->set_verbosity(verbosity);
+    finder->set_verbosity(verbosity);
+
+    signal(SIGINT, signalHandler);
+    finder->process(map, size);
+
+    if( offsets_file ){
+        fclose(offsets_file);
+        offsets_file = nullptr;
+    }
+
+    munmap(map, size);
+
+    return 0;
+}
+
