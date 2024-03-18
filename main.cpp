@@ -1,8 +1,8 @@
 #include "finder.hpp"
 #include "zero_finder.hpp"
-#include "little2_hash_finder.hpp"
-#include "md5_hash_finder.hpp"
-#include "ext4_finder.hpp"
+#include "hash/little2_hash_finder.hpp"
+#include "hash/md5_hash_finder.hpp"
+#include "fs/ext4_finder.hpp"
 
 #include <fcntl.h>
 #include <getopt.h>

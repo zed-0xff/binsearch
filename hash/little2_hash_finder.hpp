@@ -1,4 +1,3 @@
-#include "finder.hpp"
 #include "lookup.h"
 
 class Little2HashFinder : public Finder {

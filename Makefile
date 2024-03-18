@@ -2,7 +2,7 @@ CXX=g++
 CXXFLAGS=-std=c++11 -O2
 LD=$(CXX)
 LDFLAGS=-lssl -lcrypto
-OBJS=main.o units.o lookup3.o
+OBJS=main.o units.o hash/lookup3.o
 TARGET=binsearch
 
 all: $(TARGET)
