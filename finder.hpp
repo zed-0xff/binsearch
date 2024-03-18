@@ -34,6 +34,10 @@ class Finder {
         m_add = offset;
     }
 
+    void set_shift(size_t offset){
+        m_shift = offset;
+    }
+
     void set_verbosity(int v){
         m_verbosity = v;
     }
@@ -48,7 +52,7 @@ class Finder {
     static bool g_stop;
     struct timespec m_start_time, m_prev_time;
     off_t m_offset;
-    size_t m_nfound = 0, m_step = 1, m_add = 0;
+    size_t m_nfound = 0, m_step = 1, m_add = 0, m_shift = 0;
     char *m_start, *m_ptr, *m_gc;
     int m_verbosity = 0;
     FILE* m_offsets_file = nullptr;
@@ -89,9 +93,9 @@ class Finder {
         if( dt == 0 ) dt = 1;
 
         if( dt < 300 ){
-            printf("[%%] %s/%lds = %ldMB/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt, m_offset/dt/1024/1024, m_nfound);
+            printf("[%%] %s/%lds = %ldmb/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt, m_offset/dt/1024/1024, m_nfound);
         } else {
-            printf("[%%] %s/%ldm = %ldMB/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt/60, m_offset/dt/1024/1024, m_nfound);
+            printf("[%%] %s/%ldm = %ldmb/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt/60, m_offset/dt/1024/1024, m_nfound);
         }
         fflush(stdout);
     }
@@ -149,7 +153,7 @@ class DWordFinder : public Finder {
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step();
             for( int i=0; i<m_patterns.size(); i++ ){
-                if( *(uint32_t*)m_ptr == m_patterns[i] ){
+                if( *(uint32_t*)(m_ptr+m_shift) == m_patterns[i] ){
                     found(i);
                 }
             }
@@ -177,7 +181,7 @@ class QWordFinder : public Finder {
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step();
             for( int i=0; i<m_patterns.size(); i++ ){
-                if( *(uint64_t*)m_ptr == m_patterns[i] ){
+                if( *(uint64_t*)(m_ptr+m_shift) == m_patterns[i] ){
                     found(i);
                 }
             }
@@ -205,7 +209,7 @@ class StringFinder : public Finder {
                 const std::string& pattern = m_patterns[i];
                 if( mem_end-m_ptr < pattern.size() ) continue;
 
-                if( memcmp(m_ptr, &pattern[0], pattern.size()) == 0 ){
+                if( memcmp(m_ptr + m_shift, &pattern[0], pattern.size()) == 0 ){
                     found(i);
                 }
             }

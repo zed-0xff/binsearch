@@ -59,7 +59,8 @@ void print_usage(int retcode) {
     printf("                                 text: search for arbitrary ASCII text\n");
     printf("  -h, --help                     show this help message and exit\n");
     printf("      --start OFFSET             start search from specified offset (default: 0)\n");
-    printf("      --step STEP                process data in steps of SIZE (default: 1)\n");
+    printf("      --step SIZE                process data in steps (blocks) of SIZE (default: 1)\n");
+    printf("      --shift OFFSET             look for the pattern at specified OFFSET in the block (default: 0)\n");
     printf("\n");
     printf("  -w  --write-bin-offsets FNAME  write offsets of found data as uint64 to specified file\n");
     printf("      --append                   append to file (default: overwrite)\n");
@@ -84,13 +85,14 @@ int main(int argc, char* argv[]) {
         {"pattern-type",      required_argument, 0, 't'},
         {"start",             required_argument, 0, 0},
         {"step",              required_argument, 0, 0},
+        {"shift",             required_argument, 0, 0},
 
         {"find-zeroes",       no_argument, 0, 'z'},
         {"find-l2hash",       no_argument, 0, 0},
         {0, 0, 0, 0}
     };
     int opt;
-    size_t start = 0, step = 1;
+    size_t start = 0, step = 1, shift = 0;
     Mode mode = FIND_PATTERN;
     PatternType pattern_type = PT_HEX_BYTES;
     int verbosity = 0;
@@ -124,6 +126,8 @@ int main(int argc, char* argv[]) {
                     start = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "step") == 0)
                     step = human2bytes(optarg);
+                if (strcmp(long_options[option_index].name, "shift") == 0)
+                    shift = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "append") == 0)
                     offsets_mode = "ab";
                 if (strcmp(long_options[option_index].name, "find-l2hash") == 0)
@@ -226,6 +230,7 @@ int main(int argc, char* argv[]) {
 
     finder->set_start(start);
     finder->set_step(step);
+    finder->set_shift(shift);
     finder->set_verbosity(verbosity);
     finder->set_verbosity(verbosity);
 
