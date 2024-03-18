@@ -27,6 +27,11 @@ static std::map<std::string, uint64_t> units = {
 };
 
 uint64_t human2bytes(const std::string& size) {
+    // if size starts with "0x" then it's a hex number
+    if (size.length() > 2 && size[0] == '0' && (size[1]|0x20) == 'x') {
+        return std::stoull(size, nullptr, 16);
+    }
+
     size_t i = 0;
     for (; i < size.length(); ++i) {
         if (!isdigit(size[i])) {
