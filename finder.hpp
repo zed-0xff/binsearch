@@ -25,6 +25,10 @@ class Finder {
         g_stop = true;
     }
 
+    virtual void set_block_size(size_t size){
+        throw std::invalid_argument("unsupported by this finder");
+    }
+
     void set_step(size_t step){
         if( step == 0 ) throw std::invalid_argument("step must be positive");
         m_step = step;
@@ -51,7 +55,6 @@ class Finder {
     protected:
     static bool g_stop;
     struct timespec m_start_time, m_prev_time;
-    off_t m_offset;
     size_t m_nfound = 0, m_step = 1, m_add = 0, m_shift = 0;
     char *m_start, *m_ptr, *m_gc;
     int m_verbosity = 0;
@@ -59,6 +62,7 @@ class Finder {
 
     void start(void* mem_start, size_t npatterns){
         if( npatterns == 0 ) throw std::invalid_argument("no patterns");
+        if( m_step == 0 ) throw std::invalid_argument("step must be positive");
 
         g_stop = false;
         m_start = m_gc = (char*)mem_start;
@@ -67,18 +71,15 @@ class Finder {
     }
 
     inline void step(){
-        m_offset = m_ptr - m_start;
-        if( m_step == 1 ){
-            if( (m_offset & 0x7ffffff) == 0 ){
-                show_progress();
-            }
-        } else {
-            struct timespec cur_time;
-            clock_gettime(CLOCK_MONOTONIC, &cur_time);
-            uint64_t dt = (cur_time.tv_sec - m_prev_time.tv_sec) * 1000000000L + (cur_time.tv_nsec - m_prev_time.tv_nsec);
-            if( dt > 100000000 ){
-                show_progress();
-            }
+        static int c = 0;
+        if( ++c < 100 ) return;
+        c = 0;
+
+        struct timespec cur_time;
+        clock_gettime(CLOCK_MONOTONIC, &cur_time);
+        uint64_t dt = (cur_time.tv_sec - m_prev_time.tv_sec) * 1000000000L + (cur_time.tv_nsec - m_prev_time.tv_nsec);
+        if( dt > 100000000 ){
+            show_progress();
         }
     }
 
@@ -92,10 +93,11 @@ class Finder {
         dt /= 1000000000; // elapsed time in seconds
         if( dt == 0 ) dt = 1;
 
+        uint64_t offset = m_ptr - m_start;
         if( dt < 300 ){
-            printf("[%%] %s/%lds = %ldmb/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt, m_offset/dt/1024/1024, m_nfound);
+            printf("[%%] %s/%lds = %ldmb/s, found: %ld ..     \r", bytes2human(offset).c_str(), dt, offset/dt/1024/1024, m_nfound);
         } else {
-            printf("[%%] %s/%ldm = %ldmb/s, found: %ld ..     \r", bytes2human(m_offset).c_str(), dt/60, m_offset/dt/1024/1024, m_nfound);
+            printf("[%%] %s/%ldm = %ldmb/s, found: %ld ..     \r", bytes2human(offset).c_str(), dt/60, offset/dt/1024/1024, m_nfound);
         }
         fflush(stdout);
     }
@@ -218,16 +220,17 @@ class StringFinder : public Finder {
     }
 };
 
+#define ZERO_CHUNK_SIZE 4*1024*1024UL
+
 class ZeroFinder : public Finder {
     std::vector<uint8_t> m_zeroes;
     int m_width = 150;
 
     public:
-    static const size_t CHUNK_SIZE = 4*1024*1024;
 
     ZeroFinder(size_t step){
         m_step = step;
-        m_zeroes.resize(CHUNK_SIZE);
+        m_zeroes.resize(ZERO_CHUNK_SIZE);
         m_verbosity = -2; // disable progress indicator
     }
 
@@ -269,10 +272,10 @@ class ZeroFinder : public Finder {
 
     bool is_zeroes(char* ptr, size_t size ){
         while( size != 0 ){
-            if( 0 != memcmp(ptr, &m_zeroes[0], std::min(CHUNK_SIZE, size)))
+            if( 0 != memcmp(ptr, &m_zeroes[0], std::min(size, ZERO_CHUNK_SIZE)))
                 return false;
-            size -= CHUNK_SIZE;
-            ptr += CHUNK_SIZE;
+            size -= ZERO_CHUNK_SIZE;
+            ptr += ZERO_CHUNK_SIZE;
         }
         return true;
     }

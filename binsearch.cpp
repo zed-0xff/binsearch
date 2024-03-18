@@ -61,7 +61,8 @@ void print_usage(int retcode) {
     printf("                                 text: search for arbitrary ASCII text\n");
     printf("  -h, --help                     show this help message and exit\n");
     printf("      --start OFFSET             start search from specified offset (default: 0)\n");
-    printf("      --step SIZE                process data in steps (blocks) of SIZE (default: 1)\n");
+    printf("      --block-size BLOCK_SIZE    calculate block-based stuff using this block size (default: None)\n");
+    printf("      --step SIZE                advance by SIZE bytes (default: 1)\n");
     printf("      --shift OFFSET             look for the pattern at specified OFFSET in the block (default: 0)\n");
     printf("\n");
     printf("  -w  --write-bin-offsets FNAME  write offsets of found data as uint64 to specified file\n");
@@ -88,6 +89,7 @@ int main(int argc, char* argv[]) {
         {"pattern-type",      required_argument, 0, 't'},
         {"start",             required_argument, 0, 0},
         {"step",              required_argument, 0, 0},
+        {"block-size",        required_argument, 0, 0},
         {"shift",             required_argument, 0, 0},
 
         {"find-zeroes",       no_argument, 0, 'z'},
@@ -96,7 +98,7 @@ int main(int argc, char* argv[]) {
         {0, 0, 0, 0}
     };
     int opt;
-    size_t start = 0, step = 1, shift = 0;
+    size_t start = 0, step = 1, shift = 0, block_size = 0;
     Mode mode = FIND_PATTERN;
     PatternType pattern_type = PT_HEX_BYTES;
     int verbosity = 0;
@@ -122,7 +124,7 @@ int main(int argc, char* argv[]) {
             case 'z':
                 mode = FIND_ZEROES;
                 if( step == 1 ){
-                    step = ZeroFinder::CHUNK_SIZE;
+                    step = ZERO_CHUNK_SIZE;
                 }
                 break;
             case 0:
@@ -130,6 +132,8 @@ int main(int argc, char* argv[]) {
                     start = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "step") == 0)
                     step = human2bytes(optarg);
+                if (strcmp(long_options[option_index].name, "block-size") == 0)
+                    block_size = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "shift") == 0)
                     shift = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "append") == 0)
@@ -191,8 +195,6 @@ int main(int argc, char* argv[]) {
     uint64_t end = getFileOrDeviceSize(fd);
     uint64_t size = end - start;
 
-    printf("[*] processing %s: size=%s, step=%s\n", fname, bytes2human(size).c_str(), bytes2human(step).c_str());
-
     // MAP_NORESERVE
     // Do not reserve swap space for this mapping.  When swap space is reserved, one has the guarantee that it is possible to modify the mapping.
     // When swap space is not reserved one might get SIGSEGV upon a write if no physical memory is available.
@@ -237,10 +239,21 @@ int main(int argc, char* argv[]) {
         finder->set_offsets_file(offsets_file);
     }
 
+    printf("[*] processing %s: start=%s, size=%s, step=%s", fname, bytes2human(start).c_str(), bytes2human(size).c_str(), bytes2human(step).c_str());
     finder->set_start(start);
     finder->set_step(step);
-    finder->set_shift(shift);
-    finder->set_verbosity(verbosity);
+
+    if( shift != 0 ){
+        printf(", shift=%s", bytes2human(shift).c_str());
+        finder->set_shift(shift);
+    }
+    if( block_size != 0 ){
+        printf(", block_size=%s", bytes2human(block_size).c_str());
+        finder->set_block_size(block_size);
+    }
+    puts("");
+    fflush(stdout);
+
     finder->set_verbosity(verbosity);
 
     signal(SIGINT, signalHandler);
