@@ -1,4 +1,5 @@
 #include "finder.hpp"
+#include "zero_finder.hpp"
 #include "little2_hash_finder.hpp"
 #include "md5_hash_finder.hpp"
 
