@@ -19,14 +19,14 @@ std::string bytes2human(uint64_t size){
     return std::to_string(size) + units[i];
 }
 
-static std::map<std::string, uint64_t> units = {
-    {"kb", 1024},
-    {"mb", 1024 * 1024},
-    {"gb", 1024 * 1024 * 1024},
-    {"tb", 1024ULL * 1024 * 1024 * 1024}
-};
-
 uint64_t human2bytes(const std::string& size) {
+    static const std::map<std::string, uint64_t> units = {
+        {"kb", 1024},
+        {"mb", 1024 * 1024},
+        {"gb", 1024 * 1024 * 1024},
+        {"tb", 1024ULL * 1024 * 1024 * 1024}
+    };
+
     // if size starts with "0x" then it's a hex number
     if (size.length() > 2 && size[0] == '0' && (size[1]|0x20) == 'x') {
         return std::stoull(size, nullptr, 16);
@@ -45,11 +45,14 @@ uint64_t human2bytes(const std::string& size) {
 
     uint64_t number = std::stoull(numberPart);
 
+    if( unitPart.size() == 1 )
+        unitPart += 'b';
+
     if (!unitPart.empty() && units.find(unitPart) == units.end()) {
         throw std::runtime_error("Unsupported unit: " + unitPart);
     }
 
-    uint64_t multiplier = unitPart.empty() ? 1 : units[unitPart];
+    uint64_t multiplier = unitPart.empty() ? 1 : units.at(unitPart);
     uint64_t result = number * multiplier;
 
     // Simple overflow check, not comprehensive

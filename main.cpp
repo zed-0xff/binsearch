@@ -27,7 +27,6 @@ enum PatternType {
     PT_ASCII_STRING,
 };
 
-
 uint64_t getFileOrDeviceSize(int fd) {
     struct stat st;
     uint64_t size = 0; // Using 0 as error indicator
@@ -53,7 +52,8 @@ uint64_t getFileOrDeviceSize(int fd) {
 }
 
 void signalHandler(int signum) {
-    printf("\r[*] Interrupt signal (%d) received. Exiting gracefully...\n", signum);
+    // extra linefeed to keep the last progress line
+    printf("\n[^] Interrupt signal (%d) received. Exiting gracefully...\n", signum);
     Finder::stop();
 }
 
@@ -190,6 +190,13 @@ int main(int argc, char* argv[]) {
                 return 1;
                 break;
         }
+
+        for(int i=0; i<patterns.size(); i++){
+            if( patterns[i].size() == 0 ){
+                fprintf(stderr, "Error: empty pattern #%d\n", i);
+                return 1;
+            }
+        }
     }
 
     const char *fname = argv[optind];
@@ -249,7 +256,7 @@ int main(int argc, char* argv[]) {
         finder->set_offsets_file(offsets_file);
     }
 
-    printf("[*] processing %s: start=%s, size=%s, step=%s", fname, bytes2human(start).c_str(), bytes2human(size).c_str(), bytes2human(step).c_str());
+    printf("[*] processing %s: start=%s, size=%s, step=%s, patterns=%ld", fname, bytes2human(start).c_str(), bytes2human(size).c_str(), bytes2human(step).c_str(), patterns.size());
     finder->set_start(start);
     finder->set_step(step);
 
