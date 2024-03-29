@@ -56,16 +56,17 @@ class Finder {
     static bool g_stop;
     struct timespec m_start_time, m_prev_time;
     size_t m_nfound = 0, m_step = 1, m_add = 0, m_shift = 0;
-    char *m_start, *m_ptr, *m_gc;
+    char *m_start, *m_end, *m_ptr, *m_gc;
     int m_verbosity = 0;
     FILE* m_offsets_file = nullptr;
 
-    void start(void* mem_start, size_t npatterns){
+    void start(void* mem_start, size_t size, size_t npatterns){
         if( npatterns == 0 ) throw std::invalid_argument("no patterns");
         if( m_step == 0 ) throw std::invalid_argument("step must be positive");
 
         g_stop = false;
         m_start = m_gc = (char*)mem_start;
+        m_end = m_start + size;
         clock_gettime(CLOCK_MONOTONIC, &m_start_time); // Start timing
         m_prev_time = m_start_time;
     }
@@ -94,11 +95,15 @@ class Finder {
         if( dt == 0 ) dt = 1;
 
         uint64_t offset = m_ptr - m_start;
-        if( dt < 300 ){
-            printf("[%%] %s/%lds = %ldmb/s, found: %ld ..     \r", bytes2human(offset).c_str(), dt, offset/dt/1024/1024, m_nfound);
-        } else {
-            printf("[%%] %s/%ldm = %ldmb/s, found: %ld ..     \r", bytes2human(offset).c_str(), dt/60, offset/dt/1024/1024, m_nfound);
-        }
+        std::string eta = dt > 10 ? seconds2human((m_end - m_start) / (offset / dt), 1) : "?";
+        printf("[%%] %s/%s = %ldmb/s, eta: %s, found: %ld ..     \r",
+            bytes2human(offset).c_str(),
+            seconds2human(dt).c_str(),
+            offset/dt/1024/1024,
+            eta.c_str(),
+            m_nfound
+            );
+
         fflush(stdout);
     }
 
@@ -150,7 +155,7 @@ class DWordFinder : public Finder {
 
     void process(void* mem_start, size_t mem_size) override {
         char* mem_end = (char*)mem_start + mem_size - 4;
-        start(mem_start, m_patterns.size());
+        start(mem_start, mem_size, m_patterns.size());
 
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step();
@@ -178,7 +183,7 @@ class QWordFinder : public Finder {
 
     void process(void* mem_start, size_t mem_size) override {
         char* mem_end = (char*)mem_start + mem_size - 4;
-        start(mem_start, m_patterns.size());
+        start(mem_start, mem_size, m_patterns.size());
 
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step();
@@ -202,7 +207,7 @@ class StringFinder : public Finder {
 
     void process(void* mem_start, size_t mem_size) override {
         char* mem_end = (char*)mem_start + mem_size;
-        start(mem_start, m_patterns.size());
+        start(mem_start, mem_size, m_patterns.size());
 
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step();
@@ -258,7 +263,7 @@ std::string Finder::hex2bin(const std::string& hex) {
             output += static_cast<char>(value);
             it += 2; // Move past the two hex characters
         } else {
-            fprintf(stderr, "[!] invalid hex format\n");
+            fprintf(stderr, "[!] invalid hex format: %s\n", std::string(it, hex.end()).c_str());
             exit(1);
         }
     }

@@ -62,3 +62,33 @@ uint64_t human2bytes(const std::string& size) {
 
     return result;
 }
+
+std::string seconds2human(uint64_t seconds, size_t maxUnits) {
+    // Define time units and their corresponding abbreviations
+    static const std::vector<std::pair<uint64_t, std::string>> units = {
+        {86400, "d"}, // Days
+        {3600, "h"},  // Hours
+        {60, "m"},    // Minutes
+        {1, "s"}      // Seconds
+    };
+
+    std::string result;
+    size_t unitsAdded = 0;
+
+    for (const auto& unit : units) {
+        if (seconds >= unit.first || unitsAdded > 0) { // Ensure we process lower units if a higher one has been added
+            if (unitsAdded < maxUnits) {
+                uint64_t amount = seconds / unit.first;
+                seconds %= unit.first; // Calculate remainder for the next unit
+                if (amount > 0 || unitsAdded > 0) { // Add the unit if it's non-zero or if we've already added a unit before
+                    result += std::to_string(amount) + unit.second;
+                    ++unitsAdded;
+                }
+            } else {
+                break; // Stop if we've added the maximum number of units
+            }
+        }
+    }
+
+    return result.empty() ? "0s" : result; // Handle the case where seconds is 0
+}

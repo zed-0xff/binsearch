@@ -15,7 +15,7 @@ class ZeroFinder : public Finder {
 
     void process(void* mem_start, size_t mem_size) override {
         char* mem_end = (char*)mem_start + mem_size;
-        start(mem_start, 1);
+        start(mem_start, mem_size, 1);
 
         int x = 0;
         for( m_ptr = (char*)mem_start, row_header(); m_ptr < mem_end && !g_stop; m_ptr += m_step ){

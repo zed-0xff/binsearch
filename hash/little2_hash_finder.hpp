@@ -25,7 +25,7 @@ class Little2HashFinder : public Finder {
             throw std::invalid_argument("Little2HashFinder: block size must be > 0");
 
         char* mem_end = (char*)mem_start + mem_size - m_block_size;
-        start(mem_start, m_patterns.size());
+        start(mem_start, mem_size, m_patterns.size());
 
         uint32_t hash2[2];
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
