@@ -69,7 +69,7 @@ void print_usage(int retcode) {
     printf("      --shift OFFSET             look for the pattern at specified OFFSET in the block (default: 0)\n");
     printf("\n");
     printf("  -w  --write-bin-offsets FNAME  write offsets of found data as uint64 to specified file\n");
-    printf("      --append                   append to file (default: overwrite)\n");
+    printf("  -a  --append                   append to file (default: overwrite)\n");
     printf("\n");
     printf("  -q, --quiet                    decrease verbosity\n");
     printf("  -v, --verbose                  increase verbosity\n");
@@ -88,7 +88,7 @@ int main(int argc, char* argv[]) {
         {"quiet",             no_argument, 0, 'q'},
 
         {"write-bin-offsets", required_argument, 0, 'w'},
-        {"append",            no_argument, 0, 0},
+        {"append",            no_argument, 0, 'a'},
 
         {"pattern-type",      required_argument, 0, 't'},
         {"start",             required_argument, 0, 0},
@@ -111,8 +111,9 @@ int main(int argc, char* argv[]) {
     std::string offsets_mode = "wb";
     int option_index = 0;
 
-    while ((opt = getopt_long(argc, argv, "hqt:vw:z", long_options, &option_index)) != -1) {
+    while ((opt = getopt_long(argc, argv, "ahqt:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
+            case 'a': offsets_mode = "ab"; break;
             case 'h': print_usage(EXIT_SUCCESS); break;
             case 'v': verbosity++; break;
             case 'w': offsets_fname = optarg; break;
@@ -141,8 +142,6 @@ int main(int argc, char* argv[]) {
                     block_size = human2bytes(optarg);
                 if (strcmp(long_options[option_index].name, "shift") == 0)
                     shift = human2bytes(optarg);
-                if (strcmp(long_options[option_index].name, "append") == 0)
-                    offsets_mode = "ab";
                 if (strcmp(long_options[option_index].name, "find-l2hash") == 0)
                     mode = FIND_L2_HASH;
                 if (strcmp(long_options[option_index].name, "find-md5") == 0)
@@ -267,6 +266,9 @@ int main(int argc, char* argv[]) {
     if( block_size != 0 ){
         printf(", block_size=%s", bytes2human(block_size).c_str());
         finder->set_block_size(block_size);
+    }
+    if( offsets_file ){
+        printf(", offsets_file=\"%s\", mode=\"%s\"", offsets_fname, offsets_mode.c_str());
     }
     puts("");
     fflush(stdout);
