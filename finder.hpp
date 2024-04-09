@@ -95,7 +95,20 @@ class Finder {
         if( dt == 0 ) dt = 1;
 
         uint64_t offset = m_ptr - m_start;
-        std::string eta = dt > 10 ? seconds2human((m_end - m_start) / (offset / dt), 1) : "?";
+        std::string eta;
+        if(dt > 0) { // Ensure dt is not 0 to avoid division by zero
+            uint64_t remaining_work = m_end - m_ptr; // Calculate remaining work
+            uint64_t speed_of_progress = offset / dt; // This is already calculated
+            if(speed_of_progress > 0) { // Ensure speed is not 0 to avoid division by zero
+                uint64_t remaining_time = remaining_work / speed_of_progress; // Calculate remaining time
+                eta = seconds2human(remaining_time, 1);
+            } else {
+                eta = "?";
+            }
+        } else {
+            eta = "?"; // If elapsed time is 0, can't calculate ETA
+        }
+
         printf("[%%] %s/%s = %ldmb/s, eta: %s, found: %ld ..     \r",
             bytes2human(offset).c_str(),
             seconds2human(dt).c_str(),
