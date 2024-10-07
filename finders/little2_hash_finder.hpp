@@ -1,4 +1,4 @@
-#include "lookup.h"
+#include "../hash/lookup.h"
 
 class Little2HashFinder : public Finder {
     std::vector<uint64_t> m_patterns;
