@@ -69,6 +69,7 @@ void print_usage(int retcode) {
     printf("      --block-size BLOCK_SIZE    calculate block-based stuff using this block size (default: None)\n");
     printf("      --step SIZE                advance by SIZE bytes (default: 1)\n");
     printf("      --shift OFFSET             look for the pattern at specified OFFSET in the block (default: 0)\n");
+    printf("  -H, --hexdump-width WIDTH      number of data bytes to show when pattern is found (default: %d)\n", DEFAULT_HEXDUMP_WIDTH);
     printf("\n");
     printf("  -w  --write-bin-offsets FNAME  write offsets of found data as uint64 to specified file\n");
     printf("  -a  --append                   append to file (default: overwrite)\n");
@@ -98,6 +99,7 @@ int main(int argc, char* argv[]) {
         {"step",              required_argument, 0, 0},
         {"block-size",        required_argument, 0, 0},
         {"shift",             required_argument, 0, 0},
+        {"hexdump-width",     required_argument, 0, 'H'},
 
         {"find-zeroes",       no_argument, 0, 'z'},
         {"find-l2hash",       no_argument, 0, 0},
@@ -114,11 +116,13 @@ int main(int argc, char* argv[]) {
     const char* offsets_fname = nullptr;
     std::string offsets_mode = "wb";
     int option_index = 0;
+    int hexdump_width = DEFAULT_HEXDUMP_WIDTH;
 
-    while ((opt = getopt_long(argc, argv, "ahqt:vw:z", long_options, &option_index)) != -1) {
+    while ((opt = getopt_long(argc, argv, "ahH:qt:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
             case 'a': offsets_mode = "ab"; break;
             case 'h': print_usage(EXIT_SUCCESS); break;
+            case 'H': hexdump_width = atoi(optarg); break;
             case 'v': verbosity++; break;
             case 'w': offsets_fname = optarg; break;
             case 'q': verbosity--; break;
@@ -271,6 +275,7 @@ int main(int argc, char* argv[]) {
     printf("[*] processing %s: start=%s, size=%s, step=%s, patterns=%ld", fname, bytes2human(start).c_str(), bytes2human(size).c_str(), bytes2human(step).c_str(), patterns.size());
     finder->set_start(start);
     finder->set_step(step);
+    finder->set_hexdump_width(hexdump_width);
 
     if( shift != 0 ){
         printf(", shift=%s", bytes2human(shift).c_str());

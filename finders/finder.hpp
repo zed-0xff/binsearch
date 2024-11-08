@@ -13,6 +13,7 @@
 #include <string.h> // memcmp
 
 #define GC_SIZE_X2 1024*1024*1024
+#define DEFAULT_HEXDUMP_WIDTH 32
 
 class Finder {
     public:
@@ -50,6 +51,10 @@ class Finder {
         m_offsets_file = f;
     }
 
+    void set_hexdump_width(int w){
+        m_hexdump_width = w;
+    }
+
     virtual void process(void* start, size_t size) = 0;
 
     protected:
@@ -59,6 +64,7 @@ class Finder {
     char *m_start, *m_end, *m_ptr, *m_gc;
     int m_verbosity = 0;
     FILE* m_offsets_file = nullptr;
+    int m_hexdump_width = DEFAULT_HEXDUMP_WIDTH;
 
     void start(void* mem_start, size_t size, size_t npatterns){
         if( npatterns == 0 ) throw std::invalid_argument("no patterns");
@@ -141,7 +147,7 @@ class Finder {
 
         //printf("%12lx: %*d                             \n", m_ptr - m_start + m_add, idx+1, idx+1);
         printf("%12lx:", offset);
-        for( int i=0; i<32; i++ ){
+        for( int i=0; i<m_hexdump_width; i++ ){
             printf(" %02x", (unsigned char)m_ptr[i]);
         }
         puts("");
