@@ -10,27 +10,34 @@ class ZeroFinder : public Finder {
     ZeroFinder(size_t step){
         m_step = step;
         m_zeroes.resize(ZERO_CHUNK_SIZE);
-        m_verbosity = -2; // disable progress indicator
     }
 
     void process(void* mem_start, size_t mem_size) override {
+        m_verbosity = -2; // disable progress indicator
+
         char* mem_end = (char*)mem_start + mem_size;
         start(mem_start, mem_size, 1);
 
-        int x = 0;
+        int x = 0, nz = 0, nnz = 0;
         for( m_ptr = (char*)mem_start, row_header(); m_ptr < mem_end && !g_stop; m_ptr += m_step ){
             step(); // for gc
             
             if( is_zeroes( m_ptr, (m_ptr + m_step) > mem_end ? (mem_end - m_ptr) : m_step )){
+                nnz++;
                 putc('.', stdout);
             } else {
+                nz++;
                 putc('#', stdout);
             }
 
             if( x >= m_width ){
-                putc(0x0a, stdout);
+                if( nz == 0 || nnz == 0 ){
+                    putc(0x0d, stdout);
+                } else {
+                    putc(0x0a, stdout);
+                }
                 row_header();
-                x = 0;
+                x = nz = nnz = 0;
             } else {
                 x++;
             }
