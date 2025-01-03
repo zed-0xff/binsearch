@@ -4,6 +4,7 @@
 #include "finders/md5_hash_finder.hpp"
 #include "finders/ext4_finder.hpp"
 #include "finders/veeam_page_finder.hpp"
+#include "finders/veeam_slot_finder.hpp"
 
 #include <fcntl.h>
 #include <getopt.h>
@@ -21,6 +22,7 @@ enum Mode {
     FIND_MD5_HASH,
     FIND_EXT4,
     FIND_VEEAM_PAGES,
+    FIND_VEEAM_SLOTS,
 };
 
 enum PatternType {
@@ -81,7 +83,8 @@ void print_usage(int retcode) {
     printf("      --find-l2hash              find the block with specified little2 hash\n");
     printf("      --find-md5                 find the block with specified md5 hash\n");
     printf("      --find-ext4                find ext4 extents\n");
-    printf("      --find-veeam-pages         find veeam 4kb pages prefixed with MD5 hash\n");
+    printf("      --find-veeam-pages         find veeam 4kb VBlob pages prefixed with MD5 hash\n");
+    printf("      --find-veeam-slots         find veeam VBK CSlotHdr prefixed with vcrc32\n");
     exit(retcode);
 }
 
@@ -106,6 +109,7 @@ int main(int argc, char* argv[]) {
         {"find-md5",          no_argument, 0, 0},
         {"find-ext4",         no_argument, 0, 0},
         {"find-veeam-pages",  no_argument, 0, 0},
+        {"find-veeam-slots",  no_argument, 0, 0},
         {0, 0, 0, 0}
     };
     int opt;
@@ -162,6 +166,12 @@ int main(int argc, char* argv[]) {
                         step = VEEAM_PAGE_SIZE;
                     }
                 }
+                if (strcmp(long_options[option_index].name, "find-veeam-slots") == 0){
+                    mode = FIND_VEEAM_SLOTS;
+                    if( step == 1 ){
+                        step = VEEAM_PAGE_SIZE;
+                    }
+                }
                 break;
             default:
                 print_usage(EXIT_FAILURE);
@@ -174,7 +184,7 @@ int main(int argc, char* argv[]) {
     }
 
     std::vector<std::string> patterns;
-    if( mode != FIND_ZEROES && mode != FIND_EXT4 && mode != FIND_VEEAM_PAGES ){ // no-pattern modes
+    if( mode != FIND_ZEROES && mode != FIND_EXT4 && mode != FIND_VEEAM_PAGES && mode != FIND_VEEAM_SLOTS ){
         if( argc - optind < 2 ){
             print_usage(EXIT_FAILURE);
         }
@@ -257,6 +267,9 @@ int main(int argc, char* argv[]) {
             break;
         case FIND_VEEAM_PAGES:
             finder = new VeeamPageFinder();
+            break;
+        case FIND_VEEAM_SLOTS:
+            finder = new VeeamSlotFinder();
             break;
         default:
             throw std::invalid_argument("invalid mode");
