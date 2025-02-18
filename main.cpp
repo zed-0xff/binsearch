@@ -5,6 +5,7 @@
 #include "finders/ext4_finder.hpp"
 #include "finders/veeam_page_finder.hpp"
 #include "finders/veeam_slot_finder.hpp"
+#include "finders/zfs_finder.hpp"
 
 #include <fcntl.h>
 #include <getopt.h>
@@ -23,6 +24,7 @@ enum Mode {
     FIND_EXT4,
     FIND_VEEAM_PAGES,
     FIND_VEEAM_SLOTS,
+    FIND_ZFS_BLKPTR,
 };
 
 enum PatternType {
@@ -85,6 +87,10 @@ void print_usage(int retcode) {
     printf("      --find-ext4                find ext4 extents\n");
     printf("      --find-veeam-pages         find veeam 4kb VBlob pages prefixed with MD5 hash\n");
     printf("      --find-veeam-slots         find veeam VBK CSlotHdr prefixed with vcrc32\n");
+    printf("\n");
+    printf("      --find-zfs-blkptr          find ZFS blkptr_t\n");
+    printf("      --zfs-blkptr-level LVL     find only blkptrs of this level (default: any level)\n");
+    printf("      --zfs-blkptr-max-psize X   find only blkptrs smaller than X (default: any size)\n");
     exit(retcode);
 }
 
@@ -110,6 +116,11 @@ int main(int argc, char* argv[]) {
         {"find-ext4",         no_argument, 0, 0},
         {"find-veeam-pages",  no_argument, 0, 0},
         {"find-veeam-slots",  no_argument, 0, 0},
+
+        {"find-zfs-blkptr",   optional_argument, 0, 0},
+        {"zfs-blkptr-level",  required_argument, 0, 0},
+        {"zfs-blkptr-max-psize", required_argument, 0, 0},
+
         {0, 0, 0, 0}
     };
     int opt;
@@ -121,6 +132,7 @@ int main(int argc, char* argv[]) {
     std::string offsets_mode = "wb";
     int option_index = 0;
     int hexdump_width = DEFAULT_HEXDUMP_WIDTH;
+    Finder* finder = nullptr;
 
     while ((opt = getopt_long(argc, argv, "ahH:qt:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
@@ -172,6 +184,26 @@ int main(int argc, char* argv[]) {
                         step = VEEAM_PAGE_SIZE;
                     }
                 }
+                if (strcmp(long_options[option_index].name, "find-zfs-blkptr") == 0){
+                    mode = FIND_ZFS_BLKPTR;
+                    finder = new ZFSBlkPtrFinder();
+                }
+                if (strcmp(long_options[option_index].name, "zfs-blkptr-level") == 0){
+                    if( finder == nullptr ){
+                        printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
+                        exit(1);
+                    }
+                    int level = atoi(optarg);
+                    ((ZFSBlkPtrFinder*)finder)->set_level(level);
+                }
+                if (strcmp(long_options[option_index].name, "zfs-blkptr-max-psize") == 0){
+                    if( finder == nullptr ){
+                        printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
+                        exit(1);
+                    }
+                    uint64_t max_psize = human2bytes(optarg);
+                    ((ZFSBlkPtrFinder*)finder)->set_max_psize(max_psize);
+                }
                 break;
             default:
                 print_usage(EXIT_FAILURE);
@@ -184,7 +216,7 @@ int main(int argc, char* argv[]) {
     }
 
     std::vector<std::string> patterns;
-    if( mode != FIND_ZEROES && mode != FIND_EXT4 && mode != FIND_VEEAM_PAGES && mode != FIND_VEEAM_SLOTS ){
+    if( mode != FIND_ZEROES && mode != FIND_EXT4 && mode != FIND_VEEAM_PAGES && mode != FIND_VEEAM_SLOTS && mode != FIND_ZFS_BLKPTR ){
         if( argc - optind < 2 ){
             print_usage(EXIT_FAILURE);
         }
@@ -248,7 +280,6 @@ int main(int argc, char* argv[]) {
     madvise(map, size, MADV_DONTNEED);   // disable caching
     madvise(map, size, MADV_SEQUENTIAL);
 
-    Finder* finder = nullptr;
     switch( mode ){
         case FIND_PATTERN:
             finder = Finder::create_bin(patterns);
@@ -270,6 +301,8 @@ int main(int argc, char* argv[]) {
             break;
         case FIND_VEEAM_SLOTS:
             finder = new VeeamSlotFinder();
+            break;
+        case FIND_ZFS_BLKPTR:
             break;
         default:
             throw std::invalid_argument("invalid mode");
