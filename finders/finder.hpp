@@ -65,6 +65,7 @@ class Finder {
     int m_verbosity = 0;
     FILE* m_offsets_file = nullptr;
     int m_hexdump_width = DEFAULT_HEXDUMP_WIDTH;
+    bool m_need_flush = false;
 
     void start(void* mem_start, size_t size, size_t npatterns){
         if( npatterns == 0 ) throw std::invalid_argument("no patterns");
@@ -87,6 +88,10 @@ class Finder {
         uint64_t dt = (cur_time.tv_sec - m_prev_time.tv_sec) * 1000000000L + (cur_time.tv_nsec - m_prev_time.tv_nsec);
         if( dt > 100000000 ){
             show_progress();
+            if( m_need_flush ){
+                m_need_flush = false;
+                fflush(m_offsets_file);
+            }
         }
     }
 
@@ -140,6 +145,7 @@ class Finder {
 
         if( m_offsets_file ){
             fwrite(&offset, sizeof(offset), 1, m_offsets_file);
+            m_need_flush = true;
         }
 
         if( m_verbosity < 0 )
