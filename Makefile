@@ -1,6 +1,7 @@
 # XXX use 'gmake' on FreeBSD
 
 CXXFLAGS=-std=c++11 -O2
+LDFLAGS=-lssl -lcrypto
 
 # Detect platform
 UNAME_S := $(shell uname -s)
@@ -10,12 +11,18 @@ ifeq ($(UNAME_S),FreeBSD)
     CXX ?= clang++
     CXXFLAGS += -stdlib=libc++
 else
-    CXX ?= g++
+    ifeq ($(UNAME_S),Darwin)
+        CXX ?= clang++
+        OPENSSL_DIR := /opt/homebrew/Cellar/openssl@3/3.4.1
+        CXXFLAGS += -I $(OPENSSL_DIR)/include
+        LDFLAGS += -L $(OPENSSL_DIR)/lib
+    else
+        CXX ?= g++
+    endif
 endif
 
 LD=$(CXX)
-LDFLAGS=-lssl -lcrypto
-OBJS=main.o units.o hash/lookup3.o hash/vcrc32.o
+OBJS=main.o units.o file_or_dev_size.o hash/lookup3.o hash/vcrc32.o
 TARGET=binsearch
 
 all: $(TARGET)

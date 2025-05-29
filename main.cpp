@@ -6,20 +6,14 @@
 #include "finders/veeam_page_finder.hpp"
 #include "finders/veeam_slot_finder.hpp"
 #include "finders/zfs_finder.hpp"
+#include "file_or_dev_size.hpp"
 
 #include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <sys/ioctl.h>
 #include <sys/signal.h>
-#include <sys/stat.h>
 #include <unistd.h>
-
-#ifdef __FreeBSD__
-#include <sys/disk.h> // DIOCGMEDIASIZE
-#else
-#include <linux/fs.h>
-#endif
 
 enum Mode {
     FIND_PATTERN,
@@ -37,41 +31,6 @@ enum PatternType {
     PT_HEX_INT,
     PT_ASCII_STRING,
 };
-
-uint64_t getFileOrDeviceSize(int fd) {
-    struct stat st;
-    uint64_t size = 0; // Using 0 as error indicator
-    
-    // Use fstat() to get file status with the open file descriptor
-    if (fstat(fd, &st) == 0) {
-        if (S_ISREG(st.st_mode)) {
-            // It's a regular file
-            size = (uint64_t)st.st_size;
-#ifdef __FreeBSD__
-        } else if (S_ISCHR(st.st_mode)) { // disks are character devices on FreeBSD
-            off_t mediasize = 0;
-            if (ioctl(fd, DIOCGMEDIASIZE, &mediasize) == -1) {
-                perror("ioctl DIOCGMEDIASIZE");
-                return 0;
-            }
-            size = (uint64_t)mediasize;
-#else
-        } else if (S_ISBLK(st.st_mode)) {
-            if (ioctl(fd, BLKGETSIZE64, &size) == -1) {
-                perror("Error getting device size");
-                return 0; // Return 0 to indicate error
-            }
-#endif
-        } else {
-            fprintf(stderr, "[?] unsupported st_mode 0x%x\n", st.st_mode);
-        }
-    } else {
-        perror("Error getting file status");
-        return 0; // Return 0 to indicate error
-    }
-
-    return size;
-}
 
 void signalHandler(int signum) {
     // extra linefeed to keep the last progress line
