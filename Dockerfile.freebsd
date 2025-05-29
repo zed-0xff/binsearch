@@ -1,0 +1,21 @@
+FROM ubuntu:22.04
+
+RUN apt-get update && \
+    apt-get install -y build-essential clang cmake git wget && \
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# after apt to minimize rebuilds on version change
+ARG FREEBSD_VERSION=13.4
+
+RUN mkdir /freebsd-src /freebsd-sysroot && \
+    cd /freebsd-src && \
+    wget https://download.freebsd.org/ftp/releases/amd64/${FREEBSD_VERSION}-RELEASE/base.txz && \
+    tar -xJf base.txz -C /freebsd-sysroot --strip-components=1 && \
+    rm base.txz
+
+# Set environment variables for cross-compiling
+ENV FREEBSD_SYSROOT=/freebsd-sysroot
+ENV CC=clang
+ENV CFLAGS="--target=x86_64-unknown-freebsd --sysroot=$FREEBSD_SYSROOT"
+ENV CXX=clang++
+ENV CXXFLAGS="$CFLAGS"
