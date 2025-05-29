@@ -427,7 +427,7 @@ typedef struct zio_cksum {
 		len += func(buf + len, size - len,			\
 		    "[L%llu %s] %s %s%s%s%s%s%s%c"			\
 		    "size=%llxL/%llxP%c" /*fill=%llu%c"*/	\
-		    /* "size=%llxL/%llxP B=%llx/%llx%c" /*fill=%llu%c"*/	\
+		    /* "size=%llxL/%llxP B=%llx/%llx%c" fill=%llu%c"*/	\
 		    /*"cksum=%016llx:%016llx:%016llx:%016llx",*/		\
 		    "cksum=%llx:%llx:%llx:%llx",		\
 		    (u_longlong_t)BP_GET_LEVEL(bp),			\

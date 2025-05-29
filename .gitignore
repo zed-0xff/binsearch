@@ -1,4 +1,5 @@
 binsearch
-*.o
 *.bin
+*.core
+*.o
 *.swp

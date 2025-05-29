@@ -10,11 +10,16 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
-#include <linux/fs.h>
 #include <sys/ioctl.h>
 #include <sys/signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#ifdef __FreeBSD__
+#include <sys/disk.h> // DIOCGMEDIASIZE
+#else
+#include <linux/fs.h>
+#endif
 
 enum Mode {
     FIND_PATTERN,
@@ -42,12 +47,23 @@ uint64_t getFileOrDeviceSize(int fd) {
         if (S_ISREG(st.st_mode)) {
             // It's a regular file
             size = (uint64_t)st.st_size;
+#ifdef __FreeBSD__
+        } else if (S_ISCHR(st.st_mode)) { // disks are character devices on FreeBSD
+            off_t mediasize = 0;
+            if (ioctl(fd, DIOCGMEDIASIZE, &mediasize) == -1) {
+                perror("ioctl DIOCGMEDIASIZE");
+                return 0;
+            }
+            size = (uint64_t)mediasize;
+#else
         } else if (S_ISBLK(st.st_mode)) {
-            // It's a block device, use ioctl to get its size
             if (ioctl(fd, BLKGETSIZE64, &size) == -1) {
                 perror("Error getting device size");
                 return 0; // Return 0 to indicate error
             }
+#endif
+        } else {
+            fprintf(stderr, "[?] unsupported st_mode 0x%x\n", st.st_mode);
         }
     } else {
         perror("Error getting file status");
@@ -262,14 +278,23 @@ int main(int argc, char* argv[]) {
     }
 
     uint64_t end = getFileOrDeviceSize(fd);
+    if (end == 0) {
+        fprintf(stderr, "[?] getFileOrDeviceSize(%x) returned 0\n", fd);
+        close(fd);
+        return 1;
+    }
     uint64_t size = end - start;
 
-    // MAP_NORESERVE
+    int flags = MAP_SHARED;
+#ifdef MAP_NORESERVE
+    // MAP_NORESERVE (linux)
     // Do not reserve swap space for this mapping.  When swap space is reserved, one has the guarantee that it is possible to modify the mapping.
     // When swap space is not reserved one might get SIGSEGV upon a write if no physical memory is available.
-    void* map = mmap(NULL, size, PROT_READ, MAP_NORESERVE | MAP_SHARED, fd, start);
+    flags |= MAP_NORESERVE;
+#endif
+    void* map = mmap(NULL, size, PROT_READ, flags, fd, start);
     if (map == MAP_FAILED) {
-        fprintf(stderr, "Error memory-mapping the device: %s\n", strerror(errno));
+        fprintf(stderr, "mmap(NULL, %zx, PROT_READ, %x, %x, %zx): %s\n", size, flags, fd, start, strerror(errno));
         close(fd);
         return 1;
     }
