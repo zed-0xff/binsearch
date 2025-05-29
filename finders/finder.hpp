@@ -179,7 +179,7 @@ class DWordFinder : public Finder {
     }
 
     void process(void* mem_start, size_t mem_size) override {
-        char* mem_end = (char*)mem_start + mem_size - 4;
+        char* mem_end = (char*)mem_start + mem_size - sizeof(uint32_t);
         start(mem_start, mem_size, m_patterns.size());
 
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
@@ -207,7 +207,7 @@ class QWordFinder : public Finder {
     }
 
     void process(void* mem_start, size_t mem_size) override {
-        char* mem_end = (char*)mem_start + mem_size - 4;
+        char* mem_end = (char*)mem_start + mem_size - sizeof(uint64_t);
         start(mem_start, mem_size, m_patterns.size());
 
         for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
