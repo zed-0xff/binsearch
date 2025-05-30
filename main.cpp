@@ -293,7 +293,7 @@ int main(int argc, char* argv[]) {
 
     switch( mode ){
         case FIND_PATTERN:
-            finder = Finder::create_bin(patterns);
+            finder = Finder::create_bin(patterns, step, shift);
             break;
         case FIND_ZEROES:
             finder = new ZeroFinder(step);

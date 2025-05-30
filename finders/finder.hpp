@@ -19,8 +19,7 @@ class Finder {
     public:
     virtual ~Finder() = default; // Virtual destructor
 
-    static Finder* create(const std::vector<std::string> patterns);
-    static Finder* create_bin(const std::vector<std::string> patterns);
+    static Finder* create_bin(const std::vector<std::string> patterns, size_t, size_t);
     static std::string hex2bin(const std::string& hex);
     static void stop(){
         g_stop = true;
@@ -249,16 +248,78 @@ class QWordFinder : public Finder {
     }
 };
 
-// slowest one
-class StringFinder : public Finder {
+// a string / strings that begin with the same character
+// AND m_step == 1
+// AND m_shift == 0
+class FastStringFinder : public Finder {
     std::vector<std::string> m_patterns;
+    size_t m_min_len;
+    size_t m_max_len;
 
     public:
-    StringFinder(std::vector<std::string> patterns) : m_patterns(patterns) {
+    FastStringFinder(std::vector<std::string> patterns) : m_patterns(patterns) {
+        m_min_len = patterns[0].size();
+        m_max_len = patterns[0].size();
+        for (const auto& pattern : m_patterns) {
+            if (pattern.size() < m_min_len)
+                m_min_len = pattern.size();
+            if (pattern.size() > m_max_len)
+                m_max_len = pattern.size();
+        }
     }
 
     const char* name() const override {
-        return "String";
+        return "FastString";
+    }
+
+    size_t get_overlap() const override {
+        return m_max_len - 1;
+    }
+
+    void process_chunk(const Chunk& chunk) override {
+        if (m_step != 1)
+            throw std::invalid_argument("FastStringFinder requires m_step == 1");
+
+        if (m_shift != 0)
+            throw std::invalid_argument("FastStringFinder requires m_shift == 0");
+
+        if (chunk.size < m_min_len)
+            return;
+        
+        const char* chunk_end_ = chunk.data + chunk.size - m_min_len + 1;
+        const char c0 = m_patterns[0][0]; // first character of the first pattern
+
+        char* ptr = chunk.data;
+
+        while(ptr < chunk_end_) {
+            ptr = (char*)memchr(ptr, c0, chunk_end_ - ptr);
+            if (ptr == nullptr || g_stop) {
+                return; // no occurrences of the first character found
+            }
+            for( int i=0; i<m_patterns.size(); i++ ){
+                const std::string& pattern = m_patterns[i];
+                if( ptr + pattern.size() > chunk_end_ )
+                    continue; // OOB check
+
+                if( memcmp(ptr+1, pattern.data()+1, pattern.size()-1) == 0 ){
+                    found(i, chunk, ptr);
+                }
+            }
+            ptr++;
+        }
+    }
+};
+
+// different strings - slowest one
+class StringsFinder : public Finder {
+    std::vector<std::string> m_patterns;
+
+    public:
+    StringsFinder(std::vector<std::string> patterns) : m_patterns(patterns) {
+    }
+
+    const char* name() const override {
+        return "Strings";
     }
 
     size_t get_overlap() const override {
@@ -277,7 +338,11 @@ class StringFinder : public Finder {
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 const std::string& pattern = m_patterns[i];
-                if( ptr + m_shift + pattern.size() > chunk_end_ ) continue;
+                if( ptr + m_shift + pattern.size() > chunk_end_ )
+                    continue; // OOB check
+
+                if( ptr[m_shift] != pattern[0] )
+                    continue; // fast check, about x2 speedup
 
                 if( memcmp(ptr + m_shift, pattern.data(), pattern.size()) == 0 ){
                     found(i, chunk, ptr);
@@ -287,23 +352,21 @@ class StringFinder : public Finder {
     }
 };
 
-// patterns are hex strings
-Finder* Finder::create(const std::vector<std::string> patterns){
-    std::vector<std::string> bin_patterns;
-    std::transform(patterns.begin(), patterns.end(), std::back_inserter(bin_patterns), hex2bin);
-
-    return create_bin(bin_patterns);
-}
-
 // patterns are binary strings
-Finder* Finder::create_bin(const std::vector<std::string> patterns){
+Finder* Finder::create_bin(const std::vector<std::string> patterns, size_t step, size_t shift){
     if (std::all_of(patterns.begin(), patterns.end(), [](const std::string& pattern) { return pattern.length() == 8; })) {
         return new QWordFinder(patterns);
     }
     if( std::all_of(patterns.begin(), patterns.end(), [](const std::string& pattern) { return pattern.length() == 4; }) ){
         return new DWordFinder(patterns);
     }
-    return new StringFinder(patterns);
+
+    char c0 = patterns[0][0];
+    if( step == 1 && shift == 0 && std::all_of(patterns.begin(), patterns.end(), [c0](const std::string& pattern) { return pattern[0] == c0; }) ){
+        return new FastStringFinder(patterns); // all patterns start with the same character
+    } else {
+        return new StringsFinder(patterns);
+    }
 }
 
 // converts ASCII string with hexadecimal numbers to binary string
