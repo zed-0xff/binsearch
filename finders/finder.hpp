@@ -277,9 +277,9 @@ class StringFinder : public Finder {
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 const std::string& pattern = m_patterns[i];
-                if( chunk_end_-ptr < pattern.size() ) continue;
+                if( ptr + m_shift + pattern.size() > chunk_end_ ) continue;
 
-                if( memcmp(ptr + m_shift, &pattern[0], pattern.size()) == 0 ){
+                if( memcmp(ptr + m_shift, pattern.data(), pattern.size()) == 0 ){
                     found(i, chunk, ptr);
                 }
             }

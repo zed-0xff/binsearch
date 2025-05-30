@@ -43,8 +43,6 @@ class AlignedReader : public SimpleReader {
             if (s.back() == ' ')
                 s.pop_back();
         }
-        char buf[0x100];
-        snprintf(buf, sizeof(buf), "%s, align=0x%" PRIx64 " }", s.c_str(), m_align);
-        return buf;
+        return s + ", align=" + bytes2human(m_align) + " }";
     }
 };

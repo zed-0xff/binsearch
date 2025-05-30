@@ -12,7 +12,7 @@ std::string bytes2human(uint64_t size){
         return "0";
 
     int i = 0;
-    while( i<units.size() && size > 4096 ){
+    while( i<units.size()-1 && size > 4096 ){
         i++;
         size/=1024;
     }

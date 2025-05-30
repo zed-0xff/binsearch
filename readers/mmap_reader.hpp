@@ -10,7 +10,7 @@ class MMapReader : public Reader {
     char* m_data, *m_gc, *m_end;
     size_t m_filesize, m_map_size, m_start;
 
-    static constexpr size_t CHUNK_SIZE = 128 * 1024 * 1024;
+    const size_t CHUNK_SIZE = 128 * 1024 * 1024;
 
 public:
     MMapReader(const std::string& path, uint64_t start = 0) : Reader(start) {

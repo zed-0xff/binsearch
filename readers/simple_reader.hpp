@@ -26,35 +26,35 @@ class SimpleReader : public Reader {
     }
 
     bool next_chunk(Chunk& chunk) override {
-        ssize_t n;
+        chunk.data = m_buf.data();
+        ssize_t nread;
         if (m_first || m_overlap == 0) {
             m_first = false;
             chunk.pos = m_pos;
-            n = read(m_fd, m_buf.data(), BUF_SIZE);
-            if (n < 0){
+            nread = read(m_fd, m_buf.data(), BUF_SIZE);
+            if (nread < 0){
                 fprintf(stderr, "read(0x%zx): %s\n", BUF_SIZE, strerror(errno));
                 exit(1);
             }
-            if (n == 0)
+            if (nread == 0)
                 return false;
+            chunk.size = nread;
         } else {
             chunk.pos = m_pos - m_overlap;
             // copy the last part of the buffer to the beginning
             std::memcpy(m_buf.data(), m_buf.data() + BUF_SIZE - m_overlap, m_overlap);
             // read new data into the buffer + overlap
-            n = read(m_fd, m_buf.data() + m_overlap, BUF_SIZE - m_overlap);
-            if (n < 0){
+            nread = read(m_fd, m_buf.data() + m_overlap, BUF_SIZE - m_overlap);
+            if (nread < 0){
                 fprintf(stderr, "read(0x%" PRIx64 "): %s\n", BUF_SIZE - m_overlap, strerror(errno));
                 exit(1);
             }
-            if (n == 0)
+            if (nread == 0)
                 return false;
-            n += m_overlap;
-            m_pos += n;
+            chunk.size = nread + m_overlap;
         }
+        m_pos += nread;
 
-        chunk.data = m_buf.data();
-        chunk.size = n;
         return true;
     }
 

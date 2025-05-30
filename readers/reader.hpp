@@ -17,9 +17,7 @@ class Reader {
     virtual bool next_chunk(Chunk&) = 0;
     virtual const char* name() const = 0;
     virtual std::string to_string() const {
-        char buf[0x100];
-        snprintf(buf, sizeof(buf), "%s{ pos=0x%" PRIx64 ", overlap=0x%" PRIx64 "}", name(), m_pos, m_overlap);
-        return buf;
+        return std::string(name()) + "{ pos=" + bytes2human(m_pos) + ", overlap=" + bytes2human(m_overlap) + " }";
     }
 
     virtual void set_overlap(int overlap) {
