@@ -1,6 +1,6 @@
 # XXX use 'gmake' on FreeBSD
 
-CXXFLAGS=-std=c++11 -O2
+CXXFLAGS=-std=c++14 -O2
 LDFLAGS=-lssl -lcrypto
 
 # Detect platform
@@ -30,7 +30,7 @@ all: $(TARGET)
 $(TARGET): $(OBJS)
 	$(LD) -o $@ $^ $(LDFLAGS)
 
-%.o: %.cpp finder.hpp units.hpp
+%.o: %.cpp finder.hpp units.hpp reader.hpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 # Clean target for removing generated files

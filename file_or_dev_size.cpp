@@ -8,6 +8,10 @@
 #include <sys/disk.h>
 #include <sys/ioctl.h>
 
+uint64_t getDeviceAlign(int fd) {
+    return 0; // TODO: check
+}
+
 uint64_t getDeviceSize(int fd) {
     uint32_t block_size;
     if (ioctl(fd, DKIOCGETBLOCKSIZE, &block_size) == -1) {
@@ -31,6 +35,10 @@ uint64_t getDeviceSize(int fd) {
 #include <linux/fs.h>
 #include <sys/ioctl.h>
 
+uint64_t getDeviceAlign(int fd) {
+    return 0;
+}
+
 uint64_t getDeviceSize(int fd) {
     uint64_t size = 0;
     if (ioctl(fd, BLKGETSIZE64, &size) == -1) {
@@ -46,6 +54,19 @@ uint64_t getDeviceSize(int fd) {
 #ifdef __FreeBSD__
 #include <sys/ioctl.h>
 #include <sys/disk.h>
+
+uint64_t getDeviceAlign(int fd) {
+    uint32_t sector_size;
+    if (ioctl(fd, DIOCGSECTORSIZE, &sector_size) == 0) {
+        return (uint64_t)sector_size;
+    }
+
+    uint64_t stripe_size;
+    if (ioctl(fd, DIOCGSTRIPESIZE, &stripe_size) == 0) {
+        return stripe_size;
+    }
+    return 0;
+}
 
 uint64_t getDeviceSize(int fd) {
     off_t mediasize = 0;

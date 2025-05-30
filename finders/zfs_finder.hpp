@@ -564,6 +564,10 @@ class ZFSBlkPtrFinder : public Finder {
         m_block_size = size;
     }
 
+    const char* name() const override {
+        return "ZFS";
+    }
+
     void set_level(int level) {
         m_level = level;
     }
@@ -572,18 +576,19 @@ class ZFSBlkPtrFinder : public Finder {
         m_max_psize = max_psize;
     }
 
-    void process(void* mem_start, size_t mem_size) override {
+    size_t get_overlap() const override {
+        return m_block_size - 1;
+    }
+
+    void process_chunk(const Chunk& chunk) override {
         m_verbosity = -1; // suppress found() output because we use our own
         if( m_block_size < sizeof(blkptr_t) )
             throw std::invalid_argument("ZFSBlkPtrFinder: block size must be >= sizeof(blkptr_t)");
 
-        char* mem_end = (char*)mem_start + mem_size - m_block_size;
-        start(mem_start, mem_size, 1); // fake npatterns count for start() to prevent 'no patterns' exception
+        char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
-        for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
-            step();
-
-            const blkptr_t* bp = (const blkptr_t*)m_ptr;
+        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+            const blkptr_t* bp = (const blkptr_t*)ptr;
             if( bp->is_valid() ){
                 if( m_level != -1 && BP_GET_LEVEL(bp) != m_level ){
                     continue;
@@ -591,11 +596,10 @@ class ZFSBlkPtrFinder : public Finder {
                 if( m_max_psize != -1 && BP_GET_PSIZE(bp) > m_max_psize ){
                     continue;
                 }
-                found(0);
-                uint64_t offset = m_ptr - m_start + m_add;
-                printf("%12lx: %s\n", offset, bp->to_string().c_str());
+                uint64_t offset = ptr - chunk.data + chunk.pos;
+                found(0, chunk, ptr);
+                printf("%12" PRIx64 ": %s\n", offset, bp->to_string().c_str());
             }
         }
-        finish();
     }
 };

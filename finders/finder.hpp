@@ -1,4 +1,5 @@
 #pragma once
+#include "../chunk.hpp"
 #include "../units.hpp"
 
 #include <algorithm>
@@ -9,10 +10,9 @@
 #include <vector>
 #include <stdexcept>
 
-#include <sys/mman.h>
 #include <string.h> // memcmp
+#include <inttypes.h> // PRIu64
 
-#define GC_SIZE_X2 1024*1024*1024
 #define DEFAULT_HEXDUMP_WIDTH 32
 
 class Finder {
@@ -26,6 +26,13 @@ class Finder {
         g_stop = true;
     }
 
+    virtual void finish(){
+        printf("[=] Done. Found: %ld                              \n", m_nfound);
+    }
+
+    virtual size_t get_overlap() const = 0;
+    virtual const char* name() const = 0;
+
     virtual void set_block_size(size_t size){
         throw std::invalid_argument("unsupported by this finder");
     }
@@ -35,8 +42,12 @@ class Finder {
         m_step = step;
     }
 
-    void set_start(size_t offset){
-        m_add = offset;
+    void set_start_pos(size_t offset){
+        m_start_pos = offset;
+    }
+
+    void set_total_size(size_t size){
+        m_total_size = size;
     }
 
     void set_shift(size_t offset){
@@ -55,61 +66,39 @@ class Finder {
         m_hexdump_width = w;
     }
 
-    virtual void process(void* start, size_t size) = 0;
-
-    protected:
-    static bool g_stop;
-    struct timespec m_start_time, m_prev_time;
-    size_t m_nfound = 0, m_step = 1, m_add = 0, m_shift = 0;
-    char *m_start, *m_end, *m_ptr, *m_gc;
-    int m_verbosity = 0;
-    FILE* m_offsets_file = nullptr;
-    int m_hexdump_width = DEFAULT_HEXDUMP_WIDTH;
-    bool m_need_flush = false;
-
-    void start(void* mem_start, size_t size, size_t npatterns){
-        if( npatterns == 0 ) throw std::invalid_argument("no patterns");
-        if( m_step == 0 ) throw std::invalid_argument("step must be positive");
-
+    virtual void start(){
         g_stop = false;
-        m_start = m_gc = (char*)mem_start;
-        m_end = m_start + size;
         clock_gettime(CLOCK_MONOTONIC, &m_start_time); // Start timing
         m_prev_time = m_start_time;
     }
 
-    inline void step(){
-        static int c = 0;
-        if( ++c < 100 ) return;
-        c = 0;
+    virtual void process_chunk(const Chunk& chunk) = 0;
 
+    void update_progress(size_t chunk_pos) {
         struct timespec cur_time;
         clock_gettime(CLOCK_MONOTONIC, &cur_time);
         uint64_t dt = (cur_time.tv_sec - m_prev_time.tv_sec) * 1000000000L + (cur_time.tv_nsec - m_prev_time.tv_nsec);
-        if( dt > 100000000 ){
-            show_progress();
-            if( m_need_flush ){
-                m_need_flush = false;
-                fflush(m_offsets_file);
-            }
-        }
-    }
+        if( dt < 100000000 )
+            return;
 
-    void show_progress(){
-        try_gc();
+        if( m_need_flush ){
+            m_need_flush = false;
+            fflush(m_offsets_file);
+        }
+
         if( m_verbosity < -1 )
             return;
 
-        clock_gettime(CLOCK_MONOTONIC, &m_prev_time);
-        uint64_t dt = (m_prev_time.tv_sec - m_start_time.tv_sec) * 1000000000L + (m_prev_time.tv_nsec - m_start_time.tv_nsec);
+        m_prev_time = cur_time;
+        dt = (m_prev_time.tv_sec - m_start_time.tv_sec) * 1000000000L + (m_prev_time.tv_nsec - m_start_time.tv_nsec);
         dt /= 1000000000; // elapsed time in seconds
         if( dt == 0 ) dt = 1;
 
-        uint64_t offset = m_ptr - m_start;
+        size_t bytes_done = chunk_pos - m_start_pos;
         std::string eta;
         if(dt > 0) { // Ensure dt is not 0 to avoid division by zero
-            uint64_t remaining_work = m_end - m_ptr; // Calculate remaining work
-            uint64_t speed_of_progress = offset / dt; // This is already calculated
+            uint64_t remaining_work = m_total_size - bytes_done; // Calculate remaining work
+            uint64_t speed_of_progress = bytes_done / dt; // This is already calculated
             if(speed_of_progress > 0) { // Ensure speed is not 0 to avoid division by zero
                 uint64_t remaining_time = remaining_work / speed_of_progress; // Calculate remaining time
                 eta = seconds2human(remaining_time, 1);
@@ -120,10 +109,10 @@ class Finder {
             eta = "?"; // If elapsed time is 0, can't calculate ETA
         }
 
-        printf("[%%] %s/%s = %ldmb/s, eta: %s, found: %ld ..     \r",
-            bytes2human(offset).c_str(),
+        printf("[%%] %s/%s = %" PRIu64 "mb/s, eta: %s, found: %ld ..     \r",
+            bytes2human(bytes_done).c_str(),
             seconds2human(dt).c_str(),
-            offset/dt/1024/1024,
+            bytes_done/dt/1024/1024,
             eta.c_str(),
             m_nfound
             );
@@ -131,18 +120,29 @@ class Finder {
         fflush(stdout);
     }
 
-    void try_gc(){
-        if( m_ptr - m_gc > GC_SIZE_X2 ){
-            //madvise(m_gc, GC_SIZE_X2/2, MADV_DONTNEED);
-            munmap(m_gc, GC_SIZE_X2/2);
-            m_gc += GC_SIZE_X2/2;
-        }
-    }
+    protected:
+    static bool g_stop;
+    struct timespec m_start_time, m_prev_time;
+    size_t m_nfound = 0, m_step= 1, m_shift = 0, m_total_size = 0, m_start_pos = 0;
+    int m_verbosity = 0;
+    FILE* m_offsets_file = nullptr;
+    int m_hexdump_width = DEFAULT_HEXDUMP_WIDTH;
+    bool m_need_flush = false;
 
-    void found(int idx){
+//    void start(size_t start_pos, size_t size, size_t npatterns){
+//        if( npatterns == 0 ) throw std::invalid_argument("no patterns");
+//        if( m_step == 0 ) throw std::invalid_argument("step must be positive");
+//
+//        g_stop = false;
+//        clock_gettime(CLOCK_MONOTONIC, &m_start_time); // Start timing
+//        m_prev_time = m_start_time;
+//        m_start_pos = start_pos;
+//    }
+
+    void found(int idx, const Chunk& chunk, const char* ptr){
         m_nfound++;
-        uint64_t offset = m_ptr - m_start + m_add;
 
+        size_t offset = chunk.pos + (ptr - chunk.data);
         if( m_offsets_file ){
             fwrite(&offset, sizeof(offset), 1, m_offsets_file);
             m_need_flush = true;
@@ -151,16 +151,13 @@ class Finder {
         if( m_verbosity < 0 )
             return;
 
-        //printf("%12lx: %*d                             \n", m_ptr - m_start + m_add, idx+1, idx+1);
         printf("%12lx:", offset);
         for( int i=0; i<m_hexdump_width; i++ ){
-            printf(" %02x", (unsigned char)m_ptr[i]);
+            if (ptr + i >= chunk.data + chunk.size)
+                break;
+            printf(" %02x", (unsigned char)ptr[i]);
         }
         puts("");
-    }
-
-    void finish(){
-        printf("[=] Done. Found: %ld                              \n", m_nfound);
     }
 };
 
@@ -178,19 +175,35 @@ class DWordFinder : public Finder {
         );
     }
 
-    void process(void* mem_start, size_t mem_size) override {
-        char* mem_end = (char*)mem_start + mem_size - sizeof(uint32_t);
-        start(mem_start, mem_size, m_patterns.size());
+    const char* name() const override {
+        return "DWord";
+    }
 
-        for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
-            step();
+    size_t get_overlap() const override {
+        // m_step = 1  =>  3
+        // m_step = 2  =>  2
+        // m_step = 3  =>  3 
+        // m_step = 4  =>  0
+        // m_step = 5  =>  0
+        // ...
+        switch (m_step) {
+            case 1: return 3;
+            case 2: return 2;
+            case 3: return 3;
+            default: return 0;
+        }
+    }
+
+    void process_chunk(const Chunk& chunk) override {
+        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint32_t);
+
+        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
-                if( *(uint32_t*)(m_ptr+m_shift) == m_patterns[i] ){
-                    found(i);
+                if( *(uint32_t*)(ptr+m_shift) == m_patterns[i] ){
+                    found(i, chunk, ptr);
                 }
             }
         }
-        finish();
     }
 };
 
@@ -206,19 +219,33 @@ class QWordFinder : public Finder {
         );
     }
 
-    void process(void* mem_start, size_t mem_size) override {
-        char* mem_end = (char*)mem_start + mem_size - sizeof(uint64_t);
-        start(mem_start, mem_size, m_patterns.size());
+    const char* name() const override {
+        return "QWord";
+    }
 
-        for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
-            step();
+    size_t get_overlap() const override {
+        switch (m_step) {
+            case 1: return 7;
+            case 2: return 6;
+            case 3: return 7;
+            case 4: return 4;
+            case 5: return 7;
+            case 6: return 4;
+            case 7: return 7;
+            default: return 0;
+        }
+    }
+
+    void process_chunk(const Chunk& chunk) override {
+        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint64_t);
+
+        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
-                if( *(uint64_t*)(m_ptr+m_shift) == m_patterns[i] ){
-                    found(i);
+                if( *(uint64_t*)(ptr+m_shift) == m_patterns[i] ){
+                    found(i, chunk, ptr);
                 }
             }
         }
-        finish();
     }
 };
 
@@ -230,23 +257,33 @@ class StringFinder : public Finder {
     StringFinder(std::vector<std::string> patterns) : m_patterns(patterns) {
     }
 
-    void process(void* mem_start, size_t mem_size) override {
-        char* mem_end = (char*)mem_start + mem_size;
-        start(mem_start, mem_size, m_patterns.size());
+    const char* name() const override {
+        return "String";
+    }
 
-        for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
-            step();
+    size_t get_overlap() const override {
+        size_t max_len = 0;
+        for (const auto& pattern : m_patterns) {
+            if (pattern.size() > max_len) {
+                max_len = pattern.size();
+            }
+        }
+        return max_len - 1;
+    }
 
+    void process_chunk(const Chunk& chunk) override {
+        char* chunk_end_ = chunk.data + chunk.size;
+
+        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 const std::string& pattern = m_patterns[i];
-                if( mem_end-m_ptr < pattern.size() ) continue;
+                if( chunk_end_-ptr < pattern.size() ) continue;
 
-                if( memcmp(m_ptr + m_shift, &pattern[0], pattern.size()) == 0 ){
-                    found(i);
+                if( memcmp(ptr + m_shift, &pattern[0], pattern.size()) == 0 ){
+                    found(i, chunk, ptr);
                 }
             }
         }
-        finish();
     }
 };
 

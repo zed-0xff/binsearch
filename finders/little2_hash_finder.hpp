@@ -16,30 +16,34 @@ class Little2HashFinder : public Finder {
         }
     }
 
+    const char* name() const override {
+        return "Little2";
+    }
+
+    size_t get_overlap() const override {
+        return m_step >= (m_block_size + 8) ? 0 : (m_block_size + 8 - 1);
+    }
+
     void set_block_size(size_t size) override {
         m_block_size = size;
     }
 
-    void process(void* mem_start, size_t mem_size) override {
+    void process_chunk(const Chunk& chunk) override {
         if( m_block_size == 0 )
             throw std::invalid_argument("Little2HashFinder: block size must be > 0");
 
-        char* mem_end = (char*)mem_start + mem_size - m_block_size;
-        start(mem_start, mem_size, m_patterns.size());
+        char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         uint32_t hash2[2];
-        for( m_ptr = (char*)mem_start; m_ptr < mem_end && !g_stop; m_ptr += m_step ){
-            step();
-
+        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 *(uint64_t*)hash2= 0;
-                hashlittle2(m_ptr, m_block_size, &hash2[0], &hash2[1]);
+                hashlittle2(ptr, m_block_size, &hash2[0], &hash2[1]);
 
                 if( *(uint64_t*)hash2 == m_patterns[i] ){
-                    found(i);
+                    found(i, chunk, ptr);
                 }
             }
         }
-        finish();
     }
 };

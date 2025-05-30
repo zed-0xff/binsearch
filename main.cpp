@@ -6,6 +6,9 @@
 #include "finders/veeam_page_finder.hpp"
 #include "finders/veeam_slot_finder.hpp"
 #include "finders/zfs_finder.hpp"
+
+#include "readers/reader.hpp"
+
 #include "file_or_dev_size.hpp"
 
 #include <fcntl.h>
@@ -32,9 +35,12 @@ enum PatternType {
     PT_ASCII_STRING,
 };
 
+bool g_stop = false;
+
 void signalHandler(int signum) {
     // extra linefeed to keep the last progress line
     printf("\n[^] Interrupt signal (%d) received. Exiting gracefully...\n", signum);
+    g_stop = true;
     Finder::stop();
 }
 
@@ -236,33 +242,12 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    uint64_t end = getFileOrDeviceSize(fd);
-    if (end == 0) {
+    uint64_t size = getFileOrDeviceSize(fd);
+    if (size == 0) {
         fprintf(stderr, "[?] getFileOrDeviceSize(%x) returned 0\n", fd);
         close(fd);
         return 1;
     }
-    uint64_t size = end - start;
-
-    int flags = MAP_SHARED;
-#ifdef MAP_NORESERVE
-    // MAP_NORESERVE (linux)
-    // Do not reserve swap space for this mapping.  When swap space is reserved, one has the guarantee that it is possible to modify the mapping.
-    // When swap space is not reserved one might get SIGSEGV upon a write if no physical memory is available.
-    flags |= MAP_NORESERVE;
-#endif
-    void* map = mmap(NULL, size, PROT_READ, flags, fd, start);
-    if (map == MAP_FAILED) {
-        fprintf(stderr, "mmap(NULL, %zx, PROT_READ, %x, %x, %zx): %s\n", size, flags, fd, start, strerror(errno));
-        close(fd);
-        return 1;
-    }
-
-    // "After the mmap() call has returned, the file descriptor, fd, can be closed immediately without invalidating the mapping."
-    close(fd);
-
-    madvise(map, size, MADV_DONTNEED);   // disable caching
-    madvise(map, size, MADV_SEQUENTIAL);
 
     switch( mode ){
         case FIND_PATTERN:
@@ -302,10 +287,23 @@ int main(int argc, char* argv[]) {
         finder->set_offsets_file(offsets_file);
     }
 
-    printf("[*] processing %s: start=%s, size=%s, step=%s, patterns=%ld", fname, bytes2human(start).c_str(), bytes2human(size).c_str(), bytes2human(step).c_str(), patterns.size());
-    finder->set_start(start);
+    finder->set_start_pos(start);
+    finder->set_total_size(size);
     finder->set_step(step);
     finder->set_hexdump_width(hexdump_width);
+
+    auto reader = Reader::create(fname, start, getDeviceAlign(fd));
+    reader->set_overlap(finder->get_overlap());
+
+    printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%ld",
+        fname,
+        reader->to_string().c_str(),
+        finder->name(),
+        bytes2human(start).c_str(),
+        bytes2human(size).c_str(),
+        bytes2human(step).c_str(),
+        patterns.size()
+    );
 
     if( shift != 0 ){
         printf(", shift=%s", bytes2human(shift).c_str());
@@ -324,14 +322,19 @@ int main(int argc, char* argv[]) {
     finder->set_verbosity(verbosity);
 
     signal(SIGINT, signalHandler);
-    finder->process(map, size);
+
+    Chunk chunk;
+    finder->start();
+    while (!g_stop && reader->next_chunk(chunk)){
+        finder->update_progress(chunk.pos);
+        finder->process_chunk(chunk);
+    }
+    finder->finish();
 
     if( offsets_file ){
         fclose(offsets_file);
         offsets_file = nullptr;
     }
-
-    munmap(map, size);
 
     return 0;
 }
