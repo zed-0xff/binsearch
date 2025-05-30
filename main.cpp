@@ -33,6 +33,8 @@ enum PatternType {
     PT_HEX_BYTES,
     PT_HEX_INT,
     PT_ASCII_STRING,
+    PT_UNICODE_STRING,
+    PT_ANY_STRING
 };
 
 bool g_stop = false;
@@ -44,11 +46,24 @@ void signalHandler(int signum) {
     Finder::stop();
 }
 
+std::string ascii2unicode(const std::string& str) {
+    std::string unicode_str;
+    for (char c : str) {
+        unicode_str.push_back(c);
+        unicode_str.push_back(0); // add null byte for 16-bit encoding
+    }
+    return unicode_str;
+}
+
 void print_usage(int retcode) {
     printf("Usage: binsearch [options] <image_or_device_fname> <pattern1> .. [patterN]\n");
-    printf("  -t, --pattern-type TYPE        [bin|int|text] (default: bin)\n");
-    printf("                                 int: reverses byte order\n");
-    printf("                                 text: search for arbitrary ASCII text\n");
+    printf("  -t, --pattern-type TYPE        [bin|int|ascii|unicode|text] (default: bin)\n");
+    printf("                                 bin:     binary data (hex)\n");
+    printf("                                 int:     reverses byte order\n");
+    printf("                                 ascii:   search for arbitrary ASCII text\n");
+    printf("                                 unicode: convert argument to 16-bit encoding, i.e. UCS-2\n");
+    printf("                                 text:    try all supported encodings\n");
+    puts("");
     printf("  -h, --help                     show this help message and exit\n");
     printf("      --start OFFSET             start search from specified offset (default: 0)\n");
     printf("      --block-size BLOCK_SIZE    calculate block-based stuff using this block size (default: None)\n");
@@ -124,13 +139,26 @@ int main(int argc, char* argv[]) {
             case 'w': offsets_fname = optarg; break;
             case 'q': verbosity--; break;
             case 't': 
-                if( 0 == strcmp(optarg, "int") ){
-                    pattern_type = PT_HEX_INT;
-                } else if( 0 == strcmp(optarg, "text") ){
-                    pattern_type = PT_ASCII_STRING;
-                } else if( 0 != strcmp(optarg, "bin") ){
-                    print_usage(EXIT_FAILURE);
-                }
+                  switch( *optarg ) {
+                      case 'i':
+                          pattern_type = PT_HEX_INT;
+                          break;
+                      case 'a':
+                          pattern_type = PT_ASCII_STRING;
+                          break;
+                      case 'u':
+                          pattern_type = PT_UNICODE_STRING;
+                          break;
+                      case 't':
+                          pattern_type = PT_ANY_STRING;
+                          break;
+                      case 'b':
+                          pattern_type = PT_HEX_BYTES;
+                          break;
+                      default:
+                          print_usage(EXIT_FAILURE);
+                          break;
+                  }
                 break;
             case 'z':
                 mode = FIND_ZEROES;
@@ -220,6 +248,20 @@ int main(int argc, char* argv[]) {
                 }
                 break;
             case PT_ASCII_STRING:
+                // keep as-is
+                break;
+            case PT_UNICODE_STRING:
+                for(int i=0; i<patterns.size(); i++){
+                    patterns[i] = ascii2unicode(patterns[i]);
+                }
+                break;
+            case PT_ANY_STRING:
+                {
+                    size_t npatterns = patterns.size(); // size before conversion
+                    for(int i=0; i<npatterns; i++){
+                        patterns.push_back(ascii2unicode(patterns[i]));
+                    }
+                }
                 break;
             default:
                 fprintf(stderr, "Error: invalid pattern type\n");
