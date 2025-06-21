@@ -58,5 +58,7 @@ class MD5HashFinder : public Finder {
                 }
             }
         }
+
+        EVP_MD_CTX_free(mdctx);
     }
 };

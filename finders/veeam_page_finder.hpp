@@ -47,5 +47,7 @@ class VeeamPageFinder : public Finder {
                 found(0, chunk, ptr);
             }
         }
+
+        EVP_MD_CTX_free(mdctx);
     }
 };
