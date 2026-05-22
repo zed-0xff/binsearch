@@ -1,4 +1,7 @@
+build
+
 binsearch
+
 *.bin
 *.core
 *.o

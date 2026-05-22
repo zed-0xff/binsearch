@@ -65,6 +65,8 @@ class Finder {
         m_hexdump_width = w;
     }
 
+    size_t get_nfound() const { return m_nfound; }
+
     virtual void start(){
         g_stop = false;
         clock_gettime(CLOCK_MONOTONIC, &m_start_time); // Start timing
