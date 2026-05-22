@@ -128,13 +128,22 @@ int main(int argc, char* argv[]) {
     std::string offsets_mode = "wb";
     int option_index = 0;
     int hexdump_width = DEFAULT_HEXDUMP_WIDTH;
-    Finder* finder = nullptr;
+    std::unique_ptr<Finder> finder;
 
     while ((opt = getopt_long(argc, argv, "ahH:qt:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
             case 'a': offsets_mode = "ab"; break;
             case 'h': print_usage(EXIT_SUCCESS); break;
-            case 'H': hexdump_width = atoi(optarg); break;
+            case 'H': {
+                char* end;
+                long val = strtol(optarg, &end, 10);
+                if (*end != '\0' || val <= 0 || val > 65536) {
+                    fprintf(stderr, "Error: invalid hexdump width: %s\n", optarg);
+                    exit(1);
+                }
+                hexdump_width = (int)val;
+                break;
+            }
             case 'v': verbosity++; break;
             case 'w': offsets_fname = optarg; break;
             case 'q': verbosity--; break;
@@ -195,23 +204,23 @@ int main(int argc, char* argv[]) {
                 }
                 if (strcmp(long_options[option_index].name, "find-zfs-blkptr") == 0){
                     mode = FIND_ZFS_BLKPTR;
-                    finder = new ZFSBlkPtrFinder();
+                    finder.reset(new ZFSBlkPtrFinder());
                 }
                 if (strcmp(long_options[option_index].name, "zfs-blkptr-level") == 0){
-                    if( finder == nullptr ){
+                    if( !finder ){
                         printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
                         exit(1);
                     }
                     int level = atoi(optarg);
-                    ((ZFSBlkPtrFinder*)finder)->set_level(level);
+                    ((ZFSBlkPtrFinder*)finder.get())->set_level(level);
                 }
                 if (strcmp(long_options[option_index].name, "zfs-blkptr-max-psize") == 0){
-                    if( finder == nullptr ){
+                    if( !finder ){
                         printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
                         exit(1);
                     }
                     uint64_t max_psize = human2bytes(optarg);
-                    ((ZFSBlkPtrFinder*)finder)->set_max_psize(max_psize);
+                    ((ZFSBlkPtrFinder*)finder.get())->set_max_psize(max_psize);
                 }
                 break;
             default:
@@ -286,32 +295,32 @@ int main(int argc, char* argv[]) {
 
     uint64_t size = getFileOrDeviceSize(fd);
     if (size == 0) {
-        fprintf(stderr, "[?] getFileOrDeviceSize(%x) returned 0\n", fd);
+        fprintf(stderr, "[?] getFileOrDeviceSize(%d) returned 0\n", fd);
         close(fd);
         return 1;
     }
 
     switch( mode ){
         case FIND_PATTERN:
-            finder = Finder::create_bin(patterns, step, shift);
+            finder.reset(Finder::create_bin(patterns, step, shift));
             break;
         case FIND_ZEROES:
-            finder = new ZeroFinder(step);
+            finder.reset(new ZeroFinder(step));
             break;
         case FIND_L2_HASH:
-            finder = new Little2HashFinder(patterns);
+            finder.reset(new Little2HashFinder(patterns));
             break;
         case FIND_MD5_HASH:
-            finder = new MD5HashFinder(patterns);
+            finder.reset(new MD5HashFinder(patterns));
             break;
         case FIND_EXT4:
-            finder = new Ext4Finder();
+            finder.reset(new Ext4Finder());
             break;
         case FIND_VEEAM_PAGES:
-            finder = new VeeamPageFinder();
+            finder.reset(new VeeamPageFinder());
             break;
         case FIND_VEEAM_SLOTS:
-            finder = new VeeamSlotFinder();
+            finder.reset(new VeeamSlotFinder());
             break;
         case FIND_ZFS_BLKPTR:
             break;
@@ -337,14 +346,14 @@ int main(int argc, char* argv[]) {
     auto reader = Reader::create(fname, start, getDeviceAlign(fd));
     reader->set_overlap(finder->get_overlap());
 
-    printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%ld",
+    printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%zu",
         fname,
         reader->to_string().c_str(),
         finder->name(),
         bytes2human(start).c_str(),
         bytes2human(size).c_str(),
         bytes2human(step).c_str(),
-        patterns.size()
+        (size_t)patterns.size()
     );
 
     if( shift != 0 ){

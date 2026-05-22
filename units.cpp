@@ -53,14 +53,12 @@ uint64_t human2bytes(const std::string& size) {
     }
 
     uint64_t multiplier = unitPart.empty() ? 1 : units.at(unitPart);
-    uint64_t result = number * multiplier;
 
-    // Simple overflow check, not comprehensive
-    if (multiplier != 1 && result / multiplier != number) {
+    if (multiplier > 1 && number > UINT64_MAX / multiplier) {
         throw std::runtime_error("Resulting value out of range.");
     }
 
-    return result;
+    return number * multiplier;
 }
 
 std::string seconds2human(uint64_t seconds, size_t maxUnits) {

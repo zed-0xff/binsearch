@@ -194,6 +194,7 @@ class DWordFinder : public Finder {
     }
 
     void process_chunk(const Chunk& chunk) override {
+        if (chunk.size < sizeof(uint32_t)) return;
         char* chunk_end_ = chunk.data + chunk.size - sizeof(uint32_t);
 
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
@@ -236,6 +237,7 @@ class QWordFinder : public Finder {
     }
 
     void process_chunk(const Chunk& chunk) override {
+        if (chunk.size < sizeof(uint64_t)) return;
         char* chunk_end_ = chunk.data + chunk.size - sizeof(uint64_t);
 
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){

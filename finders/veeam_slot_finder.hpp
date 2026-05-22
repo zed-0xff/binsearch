@@ -29,6 +29,7 @@ class VeeamSlotFinder : public Finder {
         if( m_block_size <= CRC32_SIZE )
             throw std::invalid_argument("VeeamSlotFinder: block size must be > CRC32_SIZE");
 
+        if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){

@@ -42,7 +42,7 @@ class SimpleReader : public Reader {
         } else {
             chunk.pos = m_pos - m_overlap;
             // copy the last part of the buffer to the beginning
-            std::memcpy(m_buf.data(), m_buf.data() + BUF_SIZE - m_overlap, m_overlap);
+            std::memmove(m_buf.data(), m_buf.data() + BUF_SIZE - m_overlap, m_overlap);
             // read new data into the buffer + overlap
             nread = read(m_fd, m_buf.data() + m_overlap, BUF_SIZE - m_overlap);
             if (nread < 0){

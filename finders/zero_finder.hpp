@@ -69,10 +69,11 @@ class ZeroFinder : public Finder {
 
     bool is_zeroes(char* ptr, size_t size ){
         while( size != 0 ){
-            if( 0 != memcmp(ptr, &m_zeroes[0], std::min(size, ZERO_CHUNK_SIZE)))
+            size_t cmp_size = std::min(size, ZERO_CHUNK_SIZE);
+            if( 0 != memcmp(ptr, &m_zeroes[0], cmp_size))
                 return false;
-            size -= ZERO_CHUNK_SIZE;
-            ptr += ZERO_CHUNK_SIZE;
+            size -= cmp_size;
+            ptr += cmp_size;
         }
         return true;
     }

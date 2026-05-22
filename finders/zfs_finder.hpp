@@ -585,6 +585,7 @@ class ZFSBlkPtrFinder : public Finder {
         if( m_block_size < sizeof(blkptr_t) )
             throw std::invalid_argument("ZFSBlkPtrFinder: block size must be >= sizeof(blkptr_t)");
 
+        if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){

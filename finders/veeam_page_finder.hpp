@@ -29,6 +29,7 @@ class VeeamPageFinder : public Finder {
         if( m_block_size <= MD5_DIGEST_SIZE )
             throw std::invalid_argument("VeeamPageFinder: block size must be > MD5_DIGEST_SIZE");
 
+        if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         unsigned char hash[EVP_MAX_MD_SIZE];

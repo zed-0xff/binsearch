@@ -38,6 +38,7 @@ class MD5HashFinder : public Finder {
         if( m_block_size == 0 )
             throw std::invalid_argument("MD5HashFinder: block size must be > 0");
 
+        if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         unsigned char hash[EVP_MAX_MD_SIZE];

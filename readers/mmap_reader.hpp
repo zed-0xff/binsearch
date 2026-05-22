@@ -54,8 +54,9 @@ public:
             chunk.data = m_data + (m_pos - m_start);
             chunk.pos = m_pos;
         } else {
-            chunk.data = m_data + (m_pos - m_start - m_overlap);
-            chunk.pos = m_pos - m_overlap;
+            const uint64_t pos_offset = m_pos - m_start;
+            chunk.data = m_data + (pos_offset > m_overlap ? pos_offset - m_overlap : 0);
+            chunk.pos  = m_pos > m_overlap ? m_pos - m_overlap : 0;
         }
 
         if ((chunk.data - m_gc) >= CHUNK_SIZE) {

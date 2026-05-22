@@ -32,6 +32,7 @@ class Little2HashFinder : public Finder {
         if( m_block_size == 0 )
             throw std::invalid_argument("Little2HashFinder: block size must be > 0");
 
+        if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         uint32_t hash2[2];
