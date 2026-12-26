@@ -59,7 +59,16 @@ std::string ascii2unicode(const std::string& str) {
 }
 
 void print_usage(int retcode) {
-    printf("Usage: binsearch [options] <file/dir/device> <pattern1> .. [patterN]\n");
+    printf("Usage: binsearch [options] -p PATTERN [-p PATTERN ..] <path1> [path2 ..]\n");
+    printf("       binsearch [options] -f PATH [-f PATH ..] <pattern1> [pattern2 ..]\n");
+    printf("  (-p and -f are mutually exclusive for positionals: with -p, positionals are paths;\n");
+    printf("   with -f, positionals are patterns; with both, no positionals are allowed)\n");
+    printf("\n");
+    printf("  -p, --pattern PATTERN          pattern to search for, may be repeated\n");
+    printf("  -f, --file PATH                file, directory or device to search in, may be repeated\n");
+    printf("                                 PATH/PATTERN '-' reads the set from stdin, one entry per line\n");
+    printf("  -0, --null                     stdin entries are separated by \\0 instead of newline\n");
+    printf("  -s, --split STRING             split every pattern by STRING into several patterns (default: no split)\n");
     printf("  -t, --pattern-type TYPE        [bin|int|ascii|unicode|text] (default: bin)\n");
     printf("                                 bin:     binary data (hex)\n");
     printf("                                 int:     reverses byte order\n");
@@ -103,6 +112,10 @@ int main(int argc, char* argv[]) {
         {"append",            no_argument, 0, 'a'},
 
         {"pattern-type",      required_argument, 0, 't'},
+        {"pattern",           required_argument, 0, 'p'},
+        {"file",              required_argument, 0, 'f'},
+        {"split",             required_argument, 0, 's'},
+        {"null",              no_argument, 0, '0'},
         {"start",             required_argument, 0, 0},
         {"step",              required_argument, 0, 0},
         {"block-size",        required_argument, 0, 0},
@@ -131,12 +144,31 @@ int main(int argc, char* argv[]) {
     std::string offsets_mode = "wb";
     int option_index = 0;
     int hexdump_width = DEFAULT_HEXDUMP_WIDTH;
+    std::vector<std::string> opt_patterns; // from -p
+    std::vector<std::string> opt_files;    // from -f
+    bool stdin_p = false, stdin_f = false; // "-p -" / "-f -": read the set from stdin
+    bool null_sep = false;                 // -0: stdin entries are \0-separated instead of newline-separated
+    std::string splitter;                  // from -s, empty = no splitting
     bool zfs_requested = false;
     int zfs_level = -1;
     int64_t zfs_max_psize = -1;
 
-    while ((opt = getopt_long(argc, argv, "ahH:qt:vw:z", long_options, &option_index)) != -1) {
+    while ((opt = getopt_long(argc, argv, "0af:hH:p:qs:t:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
+            case '0': null_sep = true; break;
+            case 'p':
+                if( strcmp(optarg, "-") == 0 ) stdin_p = true; else opt_patterns.push_back(optarg);
+                break;
+            case 'f':
+                if( strcmp(optarg, "-") == 0 ) stdin_f = true; else opt_files.push_back(optarg);
+                break;
+            case 's':
+                if( *optarg == '\0' ){
+                    fprintf(stderr, "Error: empty splitter\n");
+                    exit(1);
+                }
+                splitter = optarg;
+                break;
             case 'a': offsets_mode = "ab"; break;
             case 'h': print_usage(EXIT_SUCCESS); break;
             case 'H': {
@@ -231,19 +263,88 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // always need at least one positional argument
-    if( argc - optind < 1 ){
-        print_usage(EXIT_FAILURE);
+    if( stdin_p && stdin_f ){
+        fprintf(stderr, "Error: stdin can feed only one of -p - / -f -\n");
+        return 1;
+    }
+    if( stdin_p || stdin_f ){
+        // read all of stdin, split into entries by newline (or \0 with -0), skip empty entries
+        const char sep = null_sep ? '\0' : '\n';
+        std::string data;
+        char buf[65536];
+        size_t n;
+        while( (n = fread(buf, 1, sizeof(buf), stdin)) > 0 ){
+            data.append(buf, n);
+        }
+        std::vector<std::string>& dst = stdin_p ? opt_patterns : opt_files;
+        size_t pos = 0;
+        while( pos < data.size() ){
+            size_t end = data.find(sep, pos);
+            if( end == std::string::npos ) end = data.size();
+            size_t stop = end;
+            if( !null_sep && stop > pos && data[stop-1] == '\r' ){
+                stop--; // CRLF line ending
+            }
+            if( stop > pos ){
+                dst.push_back(data.substr(pos, stop - pos));
+            }
+            pos = end + 1;
+        }
+        if( dst.empty() ){
+            fprintf(stderr, "Error: no %s read from stdin\n", stdin_p ? "patterns" : "files");
+            return 1;
+        }
     }
 
     std::vector<std::string> patterns;
+    std::vector<std::string> paths;
     if( mode != FIND_ZEROES && mode != FIND_EXT4 && mode != FIND_VEEAM_PAGES && mode != FIND_VEEAM_SLOTS && mode != FIND_ZFS_BLKPTR ){
-        if( argc - optind < 2 ){
+        const int npos = argc - optind;
+        if( opt_patterns.empty() && opt_files.empty() ){
+            fprintf(stderr, "Error: specify patterns with -p and/or files with -f\n");
             print_usage(EXIT_FAILURE);
         }
+        if( !opt_patterns.empty() && !opt_files.empty() ){
+            if( npos > 0 ){
+                fprintf(stderr, "Error: unexpected positional argument '%s' when both -p and -f are given\n", argv[optind]);
+                return 1;
+            }
+            patterns = opt_patterns;
+            paths = opt_files;
+        } else if( !opt_patterns.empty() ){
+            // -p only: positionals are paths
+            if( npos < 1 ){
+                fprintf(stderr, "Error: no files to search in (give paths or use -f)\n");
+                return 1;
+            }
+            patterns = opt_patterns;
+            for(int i=optind; i<argc; i++){
+                paths.push_back(argv[i]);
+            }
+        } else {
+            // -f only: positionals are patterns
+            if( npos < 1 ){
+                fprintf(stderr, "Error: no patterns given (give patterns or use -p)\n");
+                return 1;
+            }
+            paths = opt_files;
+            for(int i=optind; i<argc; i++){
+                patterns.push_back(argv[i]);
+            }
+        }
 
-        for(int i=optind+1; i<argc; i++){
-            patterns.push_back(argv[i]);
+        if( !splitter.empty() ){
+            std::vector<std::string> split_patterns;
+            for( const std::string& p : patterns ){
+                size_t pos = 0;
+                while( true ){
+                    size_t at = p.find(splitter, pos);
+                    split_patterns.push_back(p.substr(pos, at == std::string::npos ? at : at - pos));
+                    if( at == std::string::npos ) break;
+                    pos = at + splitter.size();
+                }
+            }
+            patterns.swap(split_patterns);
         }
 
         switch( pattern_type ){
@@ -286,6 +387,16 @@ int main(int argc, char* argv[]) {
                 fprintf(stderr, "Error: empty pattern #%d\n", i);
                 return 1;
             }
+        }
+    } else {
+        // no patterns needed: files from -f plus positionals
+        paths = opt_files;
+        for(int i=optind; i<argc; i++){
+            paths.push_back(argv[i]);
+        }
+        if( paths.empty() ){
+            fprintf(stderr, "Error: no files to search in\n");
+            print_usage(EXIT_FAILURE);
         }
     }
 
@@ -412,38 +523,41 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // if the argument is a directory, process its regular files in order
-    const char *target = argv[optind];
+    // directories are expanded to their regular files (sorted); other paths are used as-is
     std::vector<std::string> fnames;
-    struct stat st;
-    if( stat(target, &st) == 0 && S_ISDIR(st.st_mode) ){
-        DIR* dir = opendir(target);
-        if( !dir ){
-            fprintf(stderr, "Error opening directory %s: %s\n", target, strerror(errno));
-            return 1;
-        }
-        std::string base = target;
-        if( !base.empty() && base.back() != '/' ){
-            base += '/';
-        }
-        while( struct dirent* de = readdir(dir) ){
-            if( strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0 ){
-                continue;
+    for( const std::string& target : paths ){
+        struct stat st;
+        if( stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) ){
+            DIR* dir = opendir(target.c_str());
+            if( !dir ){
+                fprintf(stderr, "Error opening directory %s: %s\n", target.c_str(), strerror(errno));
+                return 1;
             }
-            std::string path = base + de->d_name;
-            struct stat fst;
-            if( stat(path.c_str(), &fst) == 0 && S_ISREG(fst.st_mode) ){
-                fnames.push_back(path);
+            std::string base = target;
+            if( base.back() != '/' ){
+                base += '/';
             }
+            std::vector<std::string> found;
+            while( struct dirent* de = readdir(dir) ){
+                if( strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0 ){
+                    continue;
+                }
+                std::string path = base + de->d_name;
+                struct stat fst;
+                if( stat(path.c_str(), &fst) == 0 && S_ISREG(fst.st_mode) ){
+                    found.push_back(path);
+                }
+            }
+            closedir(dir);
+            if( found.empty() ){
+                fprintf(stderr, "Error: no files found in %s\n", target.c_str());
+                return 1;
+            }
+            std::sort(found.begin(), found.end());
+            fnames.insert(fnames.end(), found.begin(), found.end());
+        } else {
+            fnames.push_back(target);
         }
-        closedir(dir);
-        std::sort(fnames.begin(), fnames.end());
-        if( fnames.empty() ){
-            fprintf(stderr, "Error: no files found in %s\n", target);
-            return 1;
-        }
-    } else {
-        fnames.push_back(target);
     }
 
     int retcode = 0;
