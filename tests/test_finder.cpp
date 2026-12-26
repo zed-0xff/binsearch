@@ -144,3 +144,48 @@ TEST(ZeroFinder, SmallMixedChunk) {
     EXPECT_NO_THROW(finder.process_chunk(chunk));
     testing::internal::GetCapturedStdout();
 }
+
+// A match that ends exactly at the end of the chunk must be found
+
+TEST(DWordFinder, FindsPatternAtChunkEnd) {
+    std::string pattern("\xde\xad\xbe\xef", 4);
+    auto finder = std::unique_ptr<Finder>(Finder::create_bin({pattern}, 1, 0));
+    finder->set_total_size(8);
+    finder->set_start_pos(0);
+    finder->set_verbosity(-2);
+    finder->start();
+
+    char buf[] = {0x00, 0x00, '\xde', '\xad', '\xbe', '\xef'};
+    Chunk chunk(0, sizeof(buf), buf);
+    finder->process_chunk(chunk);
+    EXPECT_EQ(finder->get_nfound(), 1u);
+}
+
+TEST(QWordFinder, FindsPatternAtChunkEnd) {
+    std::string pattern("\x01\x02\x03\x04\x05\x06\x07\x08", 8);
+    auto finder = std::unique_ptr<Finder>(Finder::create_bin({pattern}, 1, 0));
+    finder->set_total_size(8);
+    finder->set_start_pos(0);
+    finder->set_verbosity(-2);
+    finder->start();
+
+    char buf[] = {0x00, '\x01', '\x02', '\x03', '\x04', '\x05', '\x06', '\x07', '\x08'};
+    Chunk chunk(0, sizeof(buf), buf);
+    finder->process_chunk(chunk);
+    EXPECT_EQ(finder->get_nfound(), 1u);
+}
+
+TEST(DWordFinder, ChunkEndWithShiftNoOverread) {
+    std::string pattern("\xde\xad\xbe\xef", 4);
+    auto finder = std::unique_ptr<Finder>(Finder::create_bin({pattern}, 1, 2));
+    finder->set_total_size(8);
+    finder->set_start_pos(0);
+    finder->set_shift(2);
+    finder->set_verbosity(-2);
+    finder->start();
+
+    char buf[] = {0x00, 0x00, '\xde', '\xad', '\xbe', '\xef'};
+    Chunk chunk(0, sizeof(buf), buf);
+    finder->process_chunk(chunk);
+    EXPECT_EQ(finder->get_nfound(), 1u);
+}

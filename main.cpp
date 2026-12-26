@@ -350,6 +350,7 @@ int main(int argc, char* argv[]) {
 
         auto reader = Reader::create(fname, start, getDeviceAlign(fd));
         reader->set_overlap(finder->get_overlap());
+        reader->set_stride(step);
 
         if (verbosity >= 0) {
             printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%zu",

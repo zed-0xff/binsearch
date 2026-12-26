@@ -39,7 +39,7 @@ class VeeamPageFinder : public Finder {
         EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
         if(mdctx == NULL) handleErrors();
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             if(1 != EVP_DigestInit_ex(mdctx, EVP_md5(), NULL)) handleErrors();
             if(1 != EVP_DigestUpdate(mdctx, ptr+MD5_DIGEST_SIZE, m_block_size-MD5_DIGEST_SIZE)) handleErrors();
             if(1 != EVP_DigestFinal_ex(mdctx, hash, &hashLen)) handleErrors();

@@ -198,10 +198,10 @@ class DWordFinder : public Finder {
     }
 
     void process_chunk(const Chunk& chunk) override {
-        if (chunk.size < sizeof(uint32_t)) return;
-        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint32_t);
+        if (chunk.size < sizeof(uint32_t) + m_shift) return;
+        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint32_t) - m_shift; // last valid ptr
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 if( *(uint32_t*)(ptr+m_shift) == m_patterns[i] ){
                     found(i, chunk, ptr);
@@ -241,10 +241,10 @@ class QWordFinder : public Finder {
     }
 
     void process_chunk(const Chunk& chunk) override {
-        if (chunk.size < sizeof(uint64_t)) return;
-        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint64_t);
+        if (chunk.size < sizeof(uint64_t) + m_shift) return;
+        char* chunk_end_ = chunk.data + chunk.size - sizeof(uint64_t) - m_shift; // last valid ptr
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 if( *(uint64_t*)(ptr+m_shift) == m_patterns[i] ){
                     found(i, chunk, ptr);

@@ -32,7 +32,7 @@ class VeeamSlotFinder : public Finder {
         if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             uint32_t* p_int = (uint32_t*)ptr;
             uint32_t declared_crc = p_int[0];
             if( declared_crc == 0 )

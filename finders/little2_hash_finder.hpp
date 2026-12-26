@@ -36,7 +36,7 @@ class Little2HashFinder : public Finder {
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
         uint32_t hash2[2];
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 *(uint64_t*)hash2= 0;
                 hashlittle2(ptr, m_block_size, &hash2[0], &hash2[1]);

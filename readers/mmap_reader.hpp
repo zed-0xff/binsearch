@@ -17,6 +17,8 @@ public:
         m_fd = open(path.c_str(), O_RDONLY);
         if (m_fd < 0) throw std::runtime_error("Cannot open file");
 
+        m_sparse.init(m_fd);
+
         m_filesize = getFileOrDeviceSize(m_fd);
         if (m_filesize == 0) throw std::runtime_error("MMapReader(): getFileOrDeviceSize returned 0");
 
@@ -45,28 +47,34 @@ public:
     }
 
     bool next_chunk(Chunk& chunk) override {
-        if (m_map_size == 0 || m_pos >= m_filesize) {
+        if (m_pos >= m_filesize) {
             return false; // no more data
         }
 
-        if (m_first) {
-            m_first = false;
-            chunk.data = m_data + (m_pos - m_start);
-            chunk.pos = m_pos;
-        } else {
-            const uint64_t pos_offset = m_pos - m_start;
-            chunk.data = m_data + (pos_offset > m_overlap ? pos_offset - m_overlap : 0);
-            chunk.pos  = m_pos > m_overlap ? m_pos - m_overlap : 0;
+        uint64_t pos, end;
+        bool jumped;
+        if (!next_data_range(pos, end, jumped)) {
+            return false; // the rest of the file is a hole
         }
+        const uint64_t len = std::min<uint64_t>(std::min<uint64_t>(end, m_filesize) - pos, CHUNK_SIZE);
 
-        if ((chunk.data - m_gc) >= CHUNK_SIZE) {
+        // re-scan the tail of the previous chunk, unless there is a gap after it
+        uint64_t begin = pos;
+        if (!m_first && !jumped) {
+            begin -= std::min<uint64_t>(m_overlap, pos - m_start);
+        }
+        m_first = false;
+
+        chunk.data = m_data + (begin - m_start);
+        chunk.pos = begin;
+        chunk.size = pos + len - begin;
+        m_pos = pos + len;
+
+        // unmap what is already behind us (can be more than one chunk after a hole)
+        while ((chunk.data - m_gc) >= CHUNK_SIZE) {
             munmap(m_gc, CHUNK_SIZE);
             m_gc += CHUNK_SIZE;
         }
-
-        chunk.size = std::min(m_map_size, CHUNK_SIZE);
-        m_pos += chunk.size;
-        m_map_size -= chunk.size;
         return true;
     }
 

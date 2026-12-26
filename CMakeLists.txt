@@ -32,7 +32,9 @@ enable_testing()
 add_executable(binsearch_tests
     tests/test_units.cpp
     tests/test_finder.cpp
+    tests/test_reader.cpp
     units.cpp
+    file_or_dev_size.cpp
 )
 target_include_directories(binsearch_tests PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(binsearch_tests PRIVATE GTest::gtest_main)

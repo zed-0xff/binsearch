@@ -48,7 +48,7 @@ class MD5HashFinder : public Finder {
         EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
         if(mdctx == NULL) handleErrors();
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             for( int i=0; i<m_patterns.size(); i++ ){
                 if(1 != EVP_DigestInit_ex(mdctx, EVP_md5(), NULL)) handleErrors();
                 if(1 != EVP_DigestUpdate(mdctx, ptr, m_block_size)) handleErrors();

@@ -85,6 +85,16 @@ binsearch [options] <image_or_device> <pattern1> [patternN...]
     --zfs-blkptr-max-psize X   filter by max physical size
 ```
 
+### Sparse files
+
+Holes (unallocated regions) of sparse regular files are skipped automatically, so scanning a large, mostly-empty image only reads the allocated data. Holes read as zeroes, therefore:
+
+- a match that starts or ends inside a hole is not found (e.g. a pattern of zero bytes);
+- `-z` skips them too, so holes are not shown in the zero-region map;
+- skipping needs `lseek(SEEK_HOLE/SEEK_DATA)` or, on Linux, `FIEMAP`; if the filesystem supports neither, the whole file is read as before.
+
+After a hole the scan resumes at the next multiple of `--step` from `--start`, so the stride stays aligned.
+
 ### Examples
 
 ```sh

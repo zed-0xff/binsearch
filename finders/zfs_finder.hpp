@@ -588,7 +588,7 @@ class ZFSBlkPtrFinder : public Finder {
         if (chunk.size < m_block_size) return;
         char* chunk_end_ = chunk.data + chunk.size - m_block_size;
 
-        for( char* ptr = chunk.data; ptr < chunk_end_ && !g_stop; ptr += m_step ){
+        for( char* ptr = chunk.data; ptr <= chunk_end_ && !g_stop; ptr += m_step ){
             const blkptr_t* bp = (const blkptr_t*)ptr;
             if( bp->is_valid() ){
                 if( m_level != -1 && BP_GET_LEVEL(bp) != m_level ){
