@@ -11,11 +11,14 @@
 
 #include "file_or_dev_size.hpp"
 
+#include <algorithm>
+#include <dirent.h>
 #include <fcntl.h>
 #include <getopt.h>
 #include <limits.h>
 #include <sys/ioctl.h>
 #include <sys/signal.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 enum Mode {
@@ -56,7 +59,7 @@ std::string ascii2unicode(const std::string& str) {
 }
 
 void print_usage(int retcode) {
-    printf("Usage: binsearch [options] <image_or_device_fname> <pattern1> .. [patterN]\n");
+    printf("Usage: binsearch [options] <file/dir/device> <pattern1> .. [patterN]\n");
     printf("  -t, --pattern-type TYPE        [bin|int|ascii|unicode|text] (default: bin)\n");
     printf("                                 bin:     binary data (hex)\n");
     printf("                                 int:     reverses byte order\n");
@@ -128,7 +131,9 @@ int main(int argc, char* argv[]) {
     std::string offsets_mode = "wb";
     int option_index = 0;
     int hexdump_width = DEFAULT_HEXDUMP_WIDTH;
-    std::unique_ptr<Finder> finder;
+    bool zfs_requested = false;
+    int zfs_level = -1;
+    int64_t zfs_max_psize = -1;
 
     while ((opt = getopt_long(argc, argv, "ahH:qt:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
@@ -204,23 +209,21 @@ int main(int argc, char* argv[]) {
                 }
                 if (strcmp(long_options[option_index].name, "find-zfs-blkptr") == 0){
                     mode = FIND_ZFS_BLKPTR;
-                    finder.reset(new ZFSBlkPtrFinder());
+                    zfs_requested = true;
                 }
                 if (strcmp(long_options[option_index].name, "zfs-blkptr-level") == 0){
-                    if( !finder ){
+                    if( !zfs_requested ){
                         printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
                         exit(1);
                     }
-                    int level = atoi(optarg);
-                    ((ZFSBlkPtrFinder*)finder.get())->set_level(level);
+                    zfs_level = atoi(optarg);
                 }
                 if (strcmp(long_options[option_index].name, "zfs-blkptr-max-psize") == 0){
-                    if( !finder ){
+                    if( !zfs_requested ){
                         printf("Error: --%s must be after --find-zfs-blkptr\n", long_options[option_index].name);
                         exit(1);
                     }
-                    uint64_t max_psize = human2bytes(optarg);
-                    ((ZFSBlkPtrFinder*)finder.get())->set_max_psize(max_psize);
+                    zfs_max_psize = (int64_t)human2bytes(optarg);
                 }
                 break;
             default:
@@ -286,107 +289,176 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    const char *fname = argv[optind];
-    int fd = open(fname, O_RDONLY);
-    if (fd == -1) {
-        fprintf(stderr, "Error opening %s: %s\n", fname, strerror(errno));
-        return 1;
-    }
-
-    uint64_t size = getFileOrDeviceSize(fd);
-    if (size == 0) {
-        fprintf(stderr, "[?] getFileOrDeviceSize(%d) returned 0\n", fd);
-        close(fd);
-        return 1;
-    }
-
-    switch( mode ){
-        case FIND_PATTERN:
-            finder.reset(Finder::create_bin(patterns, step, shift));
-            break;
-        case FIND_ZEROES:
-            finder.reset(new ZeroFinder(step));
-            break;
-        case FIND_L2_HASH:
-            finder.reset(new Little2HashFinder(patterns));
-            break;
-        case FIND_MD5_HASH:
-            finder.reset(new MD5HashFinder(patterns));
-            break;
-        case FIND_EXT4:
-            finder.reset(new Ext4Finder());
-            break;
-        case FIND_VEEAM_PAGES:
-            finder.reset(new VeeamPageFinder());
-            break;
-        case FIND_VEEAM_SLOTS:
-            finder.reset(new VeeamSlotFinder());
-            break;
-        case FIND_ZFS_BLKPTR:
-            break;
-        default:
-            throw std::invalid_argument("invalid mode");
-    }
-
     FILE* offsets_file = nullptr;
+
+    auto process_file = [&](const char* fname) -> bool {
+        int fd = open(fname, O_RDONLY);
+        if (fd == -1) {
+            fprintf(stderr, "Error opening %s: %s\n", fname, strerror(errno));
+            return false;
+        }
+
+        uint64_t size = getFileOrDeviceSize(fd);
+        if (size == 0) {
+            fprintf(stderr, "[?] getFileOrDeviceSize(%d) returned 0\n", fd);
+            close(fd);
+            return false;
+        }
+
+        std::unique_ptr<Finder> finder;
+        switch( mode ){
+            case FIND_PATTERN:
+                finder.reset(Finder::create_bin(patterns, step, shift));
+                break;
+            case FIND_ZEROES:
+                finder.reset(new ZeroFinder(step));
+                break;
+            case FIND_L2_HASH:
+                finder.reset(new Little2HashFinder(patterns));
+                break;
+            case FIND_MD5_HASH:
+                finder.reset(new MD5HashFinder(patterns));
+                break;
+            case FIND_EXT4:
+                finder.reset(new Ext4Finder());
+                break;
+            case FIND_VEEAM_PAGES:
+                finder.reset(new VeeamPageFinder());
+                break;
+            case FIND_VEEAM_SLOTS:
+                finder.reset(new VeeamSlotFinder());
+                break;
+            case FIND_ZFS_BLKPTR: {
+                ZFSBlkPtrFinder* zfs = new ZFSBlkPtrFinder();
+                zfs->set_level(zfs_level);
+                zfs->set_max_psize(zfs_max_psize);
+                finder.reset(zfs);
+                break;
+            }
+            default:
+                throw std::invalid_argument("invalid mode");
+        }
+
+        if( offsets_file ){
+            finder->set_offsets_file(offsets_file);
+        }
+
+        finder->set_start_pos(start);
+        finder->set_total_size(size);
+        finder->set_step(step);
+        finder->set_hexdump_width(hexdump_width);
+
+        auto reader = Reader::create(fname, start, getDeviceAlign(fd));
+        reader->set_overlap(finder->get_overlap());
+
+        if (verbosity >= 0) {
+            printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%zu",
+                fname,
+                reader->to_string().c_str(),
+                finder->name(),
+                bytes2human(start).c_str(),
+                bytes2human(size).c_str(),
+                bytes2human(step).c_str(),
+                (size_t)patterns.size()
+            );
+        }
+
+        if( shift != 0 ){
+            printf(", shift=%s", bytes2human(shift).c_str());
+            finder->set_shift(shift);
+        }
+        if( block_size != 0 ){
+            printf(", block_size=%s", bytes2human(block_size).c_str());
+            finder->set_block_size(block_size);
+        }
+        if( offsets_file ){
+            printf(", offsets_file=\"%s\", mode=\"%s\"", offsets_fname, offsets_mode.c_str());
+        }
+
+        if (verbosity >= 0) {
+            puts("");
+            fflush(stdout);
+        }
+
+        finder->set_verbosity(verbosity);
+
+        signal(SIGINT, signalHandler);
+
+        Chunk chunk;
+        finder->start();
+        while (!g_stop && reader->next_chunk(chunk)){
+            finder->update_progress(chunk.pos);
+            finder->process_chunk(chunk);
+        }
+        finder->finish();
+        close(fd);
+
+        if (verbosity < 0) {
+            const auto nfound = finder->get_nfound();
+            if (verbosity == -1 || nfound > 0) {
+                printf("%8ld  %s\n", nfound, fname);
+            }
+        }
+
+        return true;
+    };
+
     if( offsets_fname ){
         offsets_file = fopen(offsets_fname, offsets_mode.c_str());
         if( !offsets_file ){
             fprintf(stderr, "Error opening %s: %s\n", offsets_fname, strerror(errno));
             return 1;
         }
-        finder->set_offsets_file(offsets_file);
     }
 
-    finder->set_start_pos(start);
-    finder->set_total_size(size);
-    finder->set_step(step);
-    finder->set_hexdump_width(hexdump_width);
-
-    auto reader = Reader::create(fname, start, getDeviceAlign(fd));
-    reader->set_overlap(finder->get_overlap());
-
-    printf("[*] processing %s: reader=%s, finder=%s, start=%s, size=%s, step=%s, patterns=%zu",
-        fname,
-        reader->to_string().c_str(),
-        finder->name(),
-        bytes2human(start).c_str(),
-        bytes2human(size).c_str(),
-        bytes2human(step).c_str(),
-        (size_t)patterns.size()
-    );
-
-    if( shift != 0 ){
-        printf(", shift=%s", bytes2human(shift).c_str());
-        finder->set_shift(shift);
+    // if the argument is a directory, process its regular files in order
+    const char *target = argv[optind];
+    std::vector<std::string> fnames;
+    struct stat st;
+    if( stat(target, &st) == 0 && S_ISDIR(st.st_mode) ){
+        DIR* dir = opendir(target);
+        if( !dir ){
+            fprintf(stderr, "Error opening directory %s: %s\n", target, strerror(errno));
+            return 1;
+        }
+        std::string base = target;
+        if( !base.empty() && base.back() != '/' ){
+            base += '/';
+        }
+        while( struct dirent* de = readdir(dir) ){
+            if( strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0 ){
+                continue;
+            }
+            std::string path = base + de->d_name;
+            struct stat fst;
+            if( stat(path.c_str(), &fst) == 0 && S_ISREG(fst.st_mode) ){
+                fnames.push_back(path);
+            }
+        }
+        closedir(dir);
+        std::sort(fnames.begin(), fnames.end());
+        if( fnames.empty() ){
+            fprintf(stderr, "Error: no files found in %s\n", target);
+            return 1;
+        }
+    } else {
+        fnames.push_back(target);
     }
-    if( block_size != 0 ){
-        printf(", block_size=%s", bytes2human(block_size).c_str());
-        finder->set_block_size(block_size);
-    }
-    if( offsets_file ){
-        printf(", offsets_file=\"%s\", mode=\"%s\"", offsets_fname, offsets_mode.c_str());
-    }
-    puts("");
-    fflush(stdout);
 
-    finder->set_verbosity(verbosity);
-
-    signal(SIGINT, signalHandler);
-
-    Chunk chunk;
-    finder->start();
-    while (!g_stop && reader->next_chunk(chunk)){
-        finder->update_progress(chunk.pos);
-        finder->process_chunk(chunk);
+    int retcode = 0;
+    for( const std::string& file : fnames ){
+        if( g_stop ){
+            break;
+        }
+        if( !process_file(file.c_str()) ){
+            retcode = 1;
+        }
     }
-    finder->finish();
 
     if( offsets_file ){
         fclose(offsets_file);
         offsets_file = nullptr;
     }
 
-    return 0;
+    return retcode;
 }
-

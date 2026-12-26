@@ -26,7 +26,9 @@ class Finder {
     }
 
     virtual void finish(){
-        printf("[=] Done. Found: %ld                              \n", m_nfound);
+        if (m_verbosity >= 0) {
+            printf("[=] Done. Found: %ld                              \n", m_nfound);
+        }
     }
 
     virtual size_t get_overlap() const = 0;

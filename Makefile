@@ -13,7 +13,7 @@ ifeq ($(UNAME_S),FreeBSD)
 else
     ifeq ($(UNAME_S),Darwin)
         CXX ?= clang++
-        OPENSSL_DIR := /opt/homebrew/Cellar/openssl@3/3.6.2
+        OPENSSL_DIR := /opt/homebrew/Cellar/openssl@4/4.1.1
         CXXFLAGS += -I $(OPENSSL_DIR)/include
         LDFLAGS += -L $(OPENSSL_DIR)/lib
     else
