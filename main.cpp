@@ -471,7 +471,9 @@ int main(int argc, char* argv[]) {
 
         uint64_t size = getFileOrDeviceSize(fd);
         if (size == 0) {
-            fprintf(stderr, "[?] getFileOrDeviceSize(%d) returned 0\n", fd);
+            if (verbosity >= -1) {
+                fprintf(stderr, "[?] getFileOrDeviceSize(%d) returned 0\n", fd);
+            }
             close(fd);
             return false;
         }
