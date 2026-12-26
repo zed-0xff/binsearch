@@ -63,7 +63,7 @@ Patterns and paths must each come from somewhere, so at least one of `-p` / `-f`
 
 `-s STRING` splits every pattern by `STRING` into several patterns, e.g. `-s '|' -p 'dead|beef' disk.img`. There is no splitting by default.
 
-`-p -` / `-f -` read that set (patterns or paths) from stdin, one entry per line (empty lines are skipped and a trailing `\r` is stripped); with `-0` entries are separated by `\0` instead, e.g. `find . -name '*.img' -print0 | binsearch -0 -f - -p dead`. Only one of them can use stdin. Directories are expanded to their regular files (sorted) and searched in order.
+`-p -` / `-f -` read that set (patterns or paths) from stdin, one entry per line (empty lines are skipped and a trailing `\r` is stripped); with `-0` entries are separated by `\0` instead, e.g. `find . -name '*.img' -print0 | binsearch -0 -f - -p dead`. Only one of them can use stdin. Directories are expanded to their regular files (sorted) and searched in order; add `-r` to descend into subdirectories as well.
 
 ### Pattern types (`-t`)
 
@@ -80,6 +80,7 @@ Patterns and paths must each come from somewhere, so at least one of `-p` / `-f`
 ```
 -p, --pattern PATTERN          pattern to search for (repeatable)
 -f, --file PATH                file/dir/device to search in (repeatable)
+-r, --recursive                descend into subdirectories of directory paths
 -s, --split STRING             split each pattern by STRING (default: no split)
 -0, --null                     entries read from stdin (-p - / -f -) are \0-separated
 -t, --pattern-type TYPE        bin|int|ascii|unicode|text (default: bin)

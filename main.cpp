@@ -12,6 +12,7 @@
 #include "file_or_dev_size.hpp"
 
 #include <algorithm>
+#include <set>
 #include <dirent.h>
 #include <fcntl.h>
 #include <getopt.h>
@@ -58,6 +59,48 @@ std::string ascii2unicode(const std::string& str) {
     return unicode_str;
 }
 
+// Append regular files of directory `dir` to `out`, sorted by name; with `recursive`, descend
+// into subdirectories in place (symlink loops are avoided by tracking visited directories).
+// Returns false if `dir` itself could not be opened.
+static bool collect_files(const std::string& dir, bool recursive, std::vector<std::string>& out,
+                          std::set<std::pair<dev_t, ino_t>>& visited) {
+    struct stat dst;
+    if( stat(dir.c_str(), &dst) == 0 && !visited.insert({dst.st_dev, dst.st_ino}).second ){
+        return true; // already visited
+    }
+    DIR* d = opendir(dir.c_str());
+    if( !d ){
+        fprintf(stderr, "Error opening directory %s: %s\n", dir.c_str(), strerror(errno));
+        return false;
+    }
+    std::vector<std::string> names;
+    while( struct dirent* de = readdir(d) ){
+        if( strcmp(de->d_name, ".") != 0 && strcmp(de->d_name, "..") != 0 ){
+            names.push_back(de->d_name);
+        }
+    }
+    closedir(d);
+    std::sort(names.begin(), names.end());
+
+    std::string base = dir;
+    if( base.back() != '/' ){
+        base += '/';
+    }
+    for( const std::string& name : names ){
+        std::string path = base + name;
+        struct stat st;
+        if( stat(path.c_str(), &st) != 0 ){
+            continue;
+        }
+        if( S_ISREG(st.st_mode) ){
+            out.push_back(path);
+        } else if( recursive && S_ISDIR(st.st_mode) ){
+            collect_files(path, recursive, out, visited); // errors are reported, traversal continues
+        }
+    }
+    return true;
+}
+
 void print_usage(int retcode) {
     printf("Usage: binsearch [options] -p PATTERN [-p PATTERN ..] <path1> [path2 ..]\n");
     printf("       binsearch [options] -f PATH [-f PATH ..] <pattern1> [pattern2 ..]\n");
@@ -68,6 +111,7 @@ void print_usage(int retcode) {
     printf("  -f, --file PATH                file, directory or device to search in, may be repeated\n");
     printf("                                 PATH/PATTERN '-' reads the set from stdin, one entry per line\n");
     printf("  -0, --null                     stdin entries are separated by \\0 instead of newline\n");
+    printf("  -r, --recursive                descend into subdirectories of directory paths\n");
     printf("  -s, --split STRING             split every pattern by STRING into several patterns (default: no split)\n");
     printf("  -t, --pattern-type TYPE        [bin|int|ascii|unicode|text] (default: bin)\n");
     printf("                                 bin:     binary data (hex)\n");
@@ -116,6 +160,7 @@ int main(int argc, char* argv[]) {
         {"file",              required_argument, 0, 'f'},
         {"split",             required_argument, 0, 's'},
         {"null",              no_argument, 0, '0'},
+        {"recursive",         no_argument, 0, 'r'},
         {"start",             required_argument, 0, 0},
         {"step",              required_argument, 0, 0},
         {"block-size",        required_argument, 0, 0},
@@ -147,15 +192,17 @@ int main(int argc, char* argv[]) {
     std::vector<std::string> opt_patterns; // from -p
     std::vector<std::string> opt_files;    // from -f
     bool stdin_p = false, stdin_f = false; // "-p -" / "-f -": read the set from stdin
+    bool recursive = false;                // -r: descend into subdirectories
     bool null_sep = false;                 // -0: stdin entries are \0-separated instead of newline-separated
     std::string splitter;                  // from -s, empty = no splitting
     bool zfs_requested = false;
     int zfs_level = -1;
     int64_t zfs_max_psize = -1;
 
-    while ((opt = getopt_long(argc, argv, "0af:hH:p:qs:t:vw:z", long_options, &option_index)) != -1) {
+    while ((opt = getopt_long(argc, argv, "0af:hH:p:qrs:t:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
             case '0': null_sep = true; break;
+            case 'r': recursive = true; break;
             case 'p':
                 if( strcmp(optarg, "-") == 0 ) stdin_p = true; else opt_patterns.push_back(optarg);
                 break;
@@ -528,32 +575,15 @@ int main(int argc, char* argv[]) {
     for( const std::string& target : paths ){
         struct stat st;
         if( stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) ){
-            DIR* dir = opendir(target.c_str());
-            if( !dir ){
-                fprintf(stderr, "Error opening directory %s: %s\n", target.c_str(), strerror(errno));
+            std::vector<std::string> found;
+            std::set<std::pair<dev_t, ino_t>> visited;
+            if( !collect_files(target, recursive, found, visited) ){
                 return 1;
             }
-            std::string base = target;
-            if( base.back() != '/' ){
-                base += '/';
-            }
-            std::vector<std::string> found;
-            while( struct dirent* de = readdir(dir) ){
-                if( strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0 ){
-                    continue;
-                }
-                std::string path = base + de->d_name;
-                struct stat fst;
-                if( stat(path.c_str(), &fst) == 0 && S_ISREG(fst.st_mode) ){
-                    found.push_back(path);
-                }
-            }
-            closedir(dir);
             if( found.empty() ){
                 fprintf(stderr, "Error: no files found in %s\n", target.c_str());
                 return 1;
             }
-            std::sort(found.begin(), found.end());
             fnames.insert(fnames.end(), found.begin(), found.end());
         } else {
             fnames.push_back(target);
