@@ -65,6 +65,14 @@ Patterns and paths must each come from somewhere, so at least one of `-p` / `-f`
 
 `-p -` / `-f -` read that set (patterns or paths) from stdin, one entry per line (empty lines are skipped and a trailing `\r` is stripped); with `-0` entries are separated by `\0` instead, e.g. `find . -name '*.img' -print0 | binsearch -0 -f - -p dead`. Only one of them can use stdin. Directories are expanded to their regular files (sorted) and searched in order; add `-r` to descend into subdirectories as well.
 
+`-g/--glob GLOB` (repeatable) filters the files found inside directories, with ripgrep semantics:
+
+- `-g '*.bin' -g '*.ba?'` reads only matching files (directories are still entered everywhere).
+- `-g '!*.md' -g '!.git'` skips matching files **and** directories (excluded directories are not entered).
+- When several globs match, the last one wins. A glob without `/` matches the base name at any depth; one with `/` is anchored at the searched directory (`-g 'src/**/*.bin'`, `-g '/*.bin'`); a trailing `/` matches directories only.
+- Supported syntax: `*`, `?`, `[abc]`, `[!a-z]`, `**`, `{a,b}`, `\` escapes.
+- Paths given explicitly (as files) are never filtered; only entries found by expanding a directory are.
+
 ### Pattern types (`-t`)
 
 | Type | Description |
@@ -81,6 +89,7 @@ Patterns and paths must each come from somewhere, so at least one of `-p` / `-f`
 -p, --pattern PATTERN          pattern to search for (repeatable)
 -f, --file PATH                file/dir/device to search in (repeatable)
 -r, --recursive                descend into subdirectories of directory paths
+-g, --glob GLOB                ripgrep-style include/exclude glob for files found in directories (repeatable)
 -s, --split STRING             split each pattern by STRING (default: no split)
 -0, --null                     entries read from stdin (-p - / -f -) are \0-separated
 -t, --pattern-type TYPE        bin|int|ascii|unicode|text (default: bin)

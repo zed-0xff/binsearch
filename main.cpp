@@ -10,6 +10,7 @@
 #include "readers/reader.hpp"
 
 #include "file_or_dev_size.hpp"
+#include "glob.hpp"
 
 #include <algorithm>
 #include <set>
@@ -62,8 +63,8 @@ std::string ascii2unicode(const std::string& str) {
 // Append regular files of directory `dir` to `out`, sorted by name; with `recursive`, descend
 // into subdirectories in place (symlink loops are avoided by tracking visited directories).
 // Returns false if `dir` itself could not be opened.
-static bool collect_files(const std::string& dir, bool recursive, std::vector<std::string>& out,
-                          std::set<std::pair<dev_t, ino_t>>& visited) {
+static bool collect_files(const std::string& dir, const std::string& rel, bool recursive, const GlobSet& globs,
+                          std::vector<std::string>& out, std::set<std::pair<dev_t, ino_t>>& visited) {
     struct stat dst;
     if( stat(dir.c_str(), &dst) == 0 && !visited.insert({dst.st_dev, dst.st_ino}).second ){
         return true; // already visited
@@ -88,14 +89,20 @@ static bool collect_files(const std::string& dir, bool recursive, std::vector<st
     }
     for( const std::string& name : names ){
         std::string path = base + name;
+        std::string rel_path = rel.empty() ? name : rel + "/" + name;
         struct stat st;
         if( stat(path.c_str(), &st) != 0 ){
             continue;
         }
         if( S_ISREG(st.st_mode) ){
-            out.push_back(path);
+            if( globs.allowed(rel_path, name, false) ){
+                out.push_back(path);
+            }
         } else if( recursive && S_ISDIR(st.st_mode) ){
-            collect_files(path, recursive, out, visited); // errors are reported, traversal continues
+            if( !globs.allowed(rel_path, name, true) ){
+                continue;
+            }
+            collect_files(path, rel_path, recursive, globs, out, visited); // errors are reported, traversal continues
         }
     }
     return true;
@@ -112,6 +119,9 @@ void print_usage(int retcode) {
     printf("                                 PATH/PATTERN '-' reads the set from stdin, one entry per line\n");
     printf("  -0, --null                     stdin entries are separated by \\0 instead of newline\n");
     printf("  -r, --recursive                descend into subdirectories of directory paths\n");
+    printf("  -g, --glob GLOB                ripgrep-style glob filter for files found in directories, may be repeated:\n");
+    printf("                                 '-g *.bin' reads only matching files, '-g !*.md' / '-g !.git' skips matching\n");
+    printf("                                 files and directories; the last matching glob wins\n");
     printf("  -s, --split STRING             split every pattern by STRING into several patterns (default: no split)\n");
     printf("  -t, --pattern-type TYPE        [bin|int|ascii|unicode|text] (default: bin)\n");
     printf("                                 bin:     binary data (hex)\n");
@@ -161,6 +171,7 @@ int main(int argc, char* argv[]) {
         {"split",             required_argument, 0, 's'},
         {"null",              no_argument, 0, '0'},
         {"recursive",         no_argument, 0, 'r'},
+        {"glob",              required_argument, 0, 'g'},
         {"start",             required_argument, 0, 0},
         {"step",              required_argument, 0, 0},
         {"block-size",        required_argument, 0, 0},
@@ -192,6 +203,7 @@ int main(int argc, char* argv[]) {
     std::vector<std::string> opt_patterns; // from -p
     std::vector<std::string> opt_files;    // from -f
     bool stdin_p = false, stdin_f = false; // "-p -" / "-f -": read the set from stdin
+    GlobSet globs;                         // -g: filters for files found in directories
     bool recursive = false;                // -r: descend into subdirectories
     bool null_sep = false;                 // -0: stdin entries are \0-separated instead of newline-separated
     std::string splitter;                  // from -s, empty = no splitting
@@ -199,10 +211,11 @@ int main(int argc, char* argv[]) {
     int zfs_level = -1;
     int64_t zfs_max_psize = -1;
 
-    while ((opt = getopt_long(argc, argv, "0af:hH:p:qrs:t:vw:z", long_options, &option_index)) != -1) {
+    while ((opt = getopt_long(argc, argv, "0af:g:hH:p:qrs:t:vw:z", long_options, &option_index)) != -1) {
         switch (opt) {
             case '0': null_sep = true; break;
             case 'r': recursive = true; break;
+            case 'g': globs.add(optarg); break;
             case 'p':
                 if( strcmp(optarg, "-") == 0 ) stdin_p = true; else opt_patterns.push_back(optarg);
                 break;
@@ -577,7 +590,7 @@ int main(int argc, char* argv[]) {
         if( stat(target.c_str(), &st) == 0 && S_ISDIR(st.st_mode) ){
             std::vector<std::string> found;
             std::set<std::pair<dev_t, ino_t>> visited;
-            if( !collect_files(target, recursive, found, visited) ){
+            if( !collect_files(target, "", recursive, globs, found, visited) ){
                 return 1;
             }
             if( found.empty() ){
